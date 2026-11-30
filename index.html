@@ -1,0 +1,2710 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Structure-Aware 3D Gaussians</title>
+  <link rel="stylesheet" href="lib/reveal/reset.css">
+  <link rel="stylesheet" href="lib/reveal/reveal.css">
+  <link rel="stylesheet" href="lib/reveal/theme/white.css">
+  <style>
+    @font-face {
+      font-family: "Bricolage Grotesque";
+      src: url("lib/fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2");
+      font-weight: 200 800;
+      font-display: block;
+    }
+    :root {
+      /* Ink and accent follow the Unit 7 figures (#1f2933 ink, #2563eb blue). */
+      --bg: oklch(1 0 0);
+      --ink: oklch(0.25 0.025 258);
+      --ink-2: oklch(0.44 0.03 258);
+      --ink-3: oklch(0.62 0.02 258);
+      --rule: oklch(0.91 0.008 258);
+      --rule-strong: oklch(0.25 0.025 258);
+      --accent: oklch(0.55 0.21 263);
+      --accent-soft: oklch(0.55 0.21 263 / 0.14);
+      --night: oklch(0.2 0.035 262);
+      --on-night: oklch(0.97 0.008 258);
+      --on-night-2: oklch(0.8 0.03 258);
+
+      --sans: "Bricolage Grotesque", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+      --r-background-color: var(--bg);
+      --r-main-font: var(--sans);
+      --r-heading-font: var(--sans);
+      --r-main-color: var(--ink);
+      --r-heading-color: var(--ink);
+      --r-heading-text-transform: none;
+      --r-heading-font-weight: 640;
+      --r-heading-letter-spacing: -0.022em;
+      --r-main-font-size: 36px;
+      --r-link-color: var(--accent);
+      --r-selection-background-color: var(--accent-soft);
+    }
+    .reveal { font-variation-settings: normal; font-kerning: normal; }
+    .reveal .slides section { text-align: left; }
+
+    /* Content slides: heading pinned top-left, body starts a fixed gap below it (top-aligned on every slide). */
+    .reveal .slides > section.content {
+      height: 100%;
+      display: flex !important;
+      flex-direction: column;
+      padding: 28px 40px 0;
+      box-sizing: border-box;
+    }
+    .reveal .content h2 {
+      font-size: 1.75em;
+      line-height: 1.08;
+      margin: 0;
+      text-wrap: balance;
+    }
+    .reveal .content .body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      padding: 56px 0 72px;
+    }
+
+    /* Bullets: each marker is a small soft Gaussian, not a hard disc. */
+    .reveal .content ul { list-style: none; margin: 0; padding: 0; max-width: 30em; }
+    .reveal .content li {
+      position: relative;
+      padding-left: 1.15em;
+      line-height: 1.3;
+      text-wrap: pretty;
+    }
+    .reveal .content li + li { margin-top: 0.85em; }
+    .reveal .content li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.36em;
+      width: 0.56em;
+      height: 0.56em;
+      border-radius: 50%;
+      background: radial-gradient(closest-side, var(--accent) 0%, oklch(0.55 0.21 263 / 0.55) 45%, oklch(0.55 0.21 263 / 0) 100%);
+    }
+    .reveal .content ul.large { font-size: 1.22em; }
+    .reveal .content ul.large li + li { margin-top: 1em; }
+
+    /* Title slide on the dark Gaussian field. */
+    .reveal .slides > section.title-slide {
+      height: 100%;
+      display: flex !important;
+      flex-direction: column;
+      justify-content: center;
+      padding: 0 40px 24px;
+      box-sizing: border-box;
+      color: var(--on-night);
+    }
+    .reveal .title-slide h1 {
+      color: var(--on-night);
+      font-size: 2.05em;
+      font-weight: 660;
+      line-height: 1.06;
+      letter-spacing: -0.028em;
+      max-width: 15.5em;
+      margin: 0;
+      overflow-wrap: normal;
+      word-wrap: normal;
+      text-wrap: balance;
+    }
+    .reveal .title-slide .byline {
+      margin: 1.6em 0 0;
+      line-height: 1.5;
+      font-size: 0.86em;
+      color: var(--on-night-2);
+    }
+    .reveal .title-slide .nowrap { white-space: nowrap; }
+    .reveal .title-slide .byline strong {
+      color: var(--on-night);
+      font-size: 1.3em;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    /* Attribute table */
+    .reveal .content table.attrs {
+      width: 100%;
+      font-size: 0.92em;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+    .reveal table.attrs th, .reveal table.attrs td {
+      padding: 0.56em 0.2em;
+      border: 0;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: baseline;
+      text-align: left;
+    }
+    .reveal table.attrs th {
+      font-size: 0.72em;
+      font-weight: 600;
+      color: var(--ink-2);
+      border-bottom: 2px solid var(--rule-strong);
+      padding-bottom: 0.7em;
+    }
+    .reveal table.attrs td:last-child, .reveal table.attrs th:last-child { text-align: right; width: 26%; }
+    .reveal table.attrs td:last-child { color: var(--accent); font-weight: 640; font-size: 1.12em; }
+    .reveal table.attrs tbody tr:last-child td { border-bottom: 0; }
+    .reveal table.attrs i { font-style: italic; font-family: "Times New Roman", "Times", serif; font-weight: 400; }
+    .reveal table.attrs sup { font-size: 0.6em; }
+
+    /* Full-slide figures and video */
+    .reveal .slides > section.figure-slide { height: 100%; display: flex !important; align-items: center; justify-content: center; }
+    .figure-slide img { max-height: 700px; max-width: 100%; margin: 0; }
+    .reveal .slides > section.video-slide { height: 100%; display: flex !important; align-items: center; }
+    .reveal video.full { width: 100%; max-height: 700px; display: block; margin: 0 auto; }
+
+    /* Splat viewer */
+    .viewer { display: flex; flex-direction: column; height: 700px; }
+    .viewer canvas { flex: 1; width: 100%; min-height: 0; display: block; cursor: grab; touch-action: none; outline: none; }
+    .viewer canvas:active { cursor: grabbing; }
+    .viewer .viewer-bar {
+      display: flex; align-items: center; gap: 0.9em;
+      width: min(100%, 760px); margin: 0 auto; padding: 0.4em 0 0.2em;
+      font-size: 0.56em; color: var(--ink-2);
+    }
+    .viewer .viewer-bar label { color: var(--ink); font-weight: 600; white-space: nowrap; }
+    .viewer .viewer-bar output { min-width: 4.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+    .viewer .viewer-bar [data-status] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+    input.range {
+      --fill: 6%;
+      flex: 1; height: 28px; margin: 0; background: transparent;
+      -webkit-appearance: none; appearance: none; cursor: pointer;
+    }
+    input.range::-webkit-slider-runnable-track {
+      height: 6px; border-radius: 3px;
+      background: linear-gradient(to right, var(--accent) var(--fill), var(--rule) var(--fill));
+    }
+    input.range::-moz-range-track { height: 6px; border-radius: 3px; background: var(--rule); }
+    input.range::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+    input.range::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%;
+      background: var(--bg); border: 2px solid var(--accent);
+      box-shadow: 0 1px 3px oklch(0.25 0.025 258 / 0.25);
+      transition: transform 160ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 160ms cubic-bezier(0.25, 1, 0.5, 1);
+    }
+    input.range::-moz-range-thumb {
+      width: 18px; height: 18px; border-radius: 50%; background: var(--bg); border: 2px solid var(--accent);
+    }
+    input.range:hover::-webkit-slider-thumb { transform: scale(1.12); }
+    input.range:active::-webkit-slider-thumb { box-shadow: 0 0 0 8px var(--accent-soft); }
+    input.range:focus-visible { outline: none; }
+    input.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 6px var(--accent); }
+
+
+    /* Slide 2 highlight */
+    .reveal .title-slide .hl { color: oklch(0.84 0.15 82); }
+
+    /* Inlined Unit 7 figures: deck typeface instead of Arial. */
+    .figure-slide svg.figure { max-height: 700px; max-width: 100%; width: auto; height: 700px; display: block; }
+    .figure-slide svg.figure text { font-family: var(--sans); }
+    .figure-slide svg.figure text[font-weight="700"] { font-weight: 640; }
+
+    /* Video player */
+    .player { width: 100%; display: flex; flex-direction: column; }
+    .player video.full { max-height: 640px; cursor: pointer; }
+    .player-bar {
+      display: flex; align-items: center; gap: 0.8em;
+      width: min(100%, 760px); margin: 0 auto; padding-top: 0.5em;
+      font-size: 0.56em; color: var(--ink-2);
+    }
+    .player .play {
+      flex: none; width: 44px; height: 44px; border-radius: 50%;
+      display: grid; place-items: center; padding: 0; cursor: pointer;
+      border: 2px solid var(--accent); background: var(--bg); color: var(--accent);
+      transition: background-color 160ms cubic-bezier(0.25, 1, 0.5, 1), color 160ms cubic-bezier(0.25, 1, 0.5, 1);
+    }
+    .player .play:hover { background: var(--accent); color: var(--bg); }
+    .player .play:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--accent-soft); }
+    .player .play svg { width: 20px; height: 20px; fill: currentColor; }
+    .player .play .i-play { display: none; transform: translateX(1px); }
+    .player.paused .play .i-play { display: block; }
+    .player.paused .play .i-pause { display: none; }
+    .player .time { min-width: 6.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+
+
+    /* Slide 10: raw sizes */
+    .sizes { font-variant-numeric: tabular-nums lining-nums; }
+    .size-head, .size-row {
+      display: grid; grid-template-columns: 300px 150px minmax(0, 1fr) 120px;
+      column-gap: 24px; align-items: center;
+    }
+    .size-head { font-size: 0.52em; font-weight: 600; color: var(--ink-2); padding-bottom: 0.5em; border-bottom: 2px solid var(--rule-strong); }
+    .size-row { font-size: 0.62em; padding: 0.34em 0; border-bottom: 1px solid var(--rule); }
+    .size-row .scene { font-weight: 600; color: var(--ink); white-space: nowrap; display: flex; align-items: baseline; }
+    .size-row .scene small { font-weight: 400; color: var(--ink-2); font-size: 0.78em; margin-left: 0.6em; }
+    .size-row .count, .size-head .count { text-align: right; color: var(--ink-2); }
+    .size-row .mb, .size-head .mb { text-align: right; }
+    .size-row .mb { font-weight: 640; color: var(--ink); }
+    .size-row .bar { height: 14px; display: block; }
+    .size-row .bar i { display: block; height: 100%; min-width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+    .size-row:last-of-type { border-bottom: 0; }
+    .size-row:last-of-type .bar i { background: oklch(0.55 0.21 263 / 0.85); }
+    .sizes .source { font-size: 0.46em; color: var(--ink-2); margin: 1.1em 0 0; }
+
+    /* Slide 11: three groups of approaches */
+    .approaches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; }
+    .reveal .approach h3 {
+      font-size: 0.86em; font-weight: 640; letter-spacing: -0.01em; line-height: 1.15;
+      margin: 0 0 0.8em; padding-bottom: 0.55em; border-bottom: 2px solid var(--accent);
+      text-wrap: balance;
+      min-height: 2.3em; display: flex; align-items: flex-end;
+    }
+    .reveal .content .approach ul { font-size: 0.78em; }
+    .reveal .content .approach li + li { margin-top: 0.9em; }
+    .reveal .approach li b { font-weight: 640; color: var(--ink); }
+    .reveal .approach li { color: var(--ink-2); }
+
+    /* Slides 13-14: Playroom and Truck, Gaussians or centers */
+    .viewer .scene-name { color: var(--ink); font-weight: 600; }
+    .toggle { display: inline-flex; padding: 3px; border-radius: 999px; background: oklch(0.95 0.006 258); }
+    .toggle button {
+      font: inherit; font-weight: 600; color: var(--ink-2); background: transparent; border: 0; cursor: pointer;
+      padding: 0.45em 1.1em; border-radius: 999px;
+      transition: background-color 160ms cubic-bezier(0.25, 1, 0.5, 1), color 160ms cubic-bezier(0.25, 1, 0.5, 1);
+    }
+    .toggle button:hover { color: var(--ink); }
+    .toggle button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+    .toggle button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+    #playroom-viewer .viewer-bar, #truck-viewer .viewer-bar { justify-content: center; }
+    #playroom-viewer [data-status], #truck-viewer [data-status] { min-width: 13em; }
+
+    /* Slide 15: Sketch and Patch definitions (two columns, same rules as slide 11) */
+    .approaches.two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; }
+    .reveal .approaches.two h3 { min-height: 0; }
+    .reveal .content .approaches.two ul { font-size: 0.8em; }
+
+    /* Slides 16-17: Sketch / Patch layers, each button carries its Gaussian count */
+    .layers-viewer .viewer-bar { justify-content: center; }
+    .layers-viewer .toggle button { display: inline-flex; align-items: baseline; gap: 0.55em; white-space: nowrap; }
+    .layers-viewer .toggle .n { font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.78; }
+    .layers-viewer [data-status]:empty { display: none; }
+    /* Slides 33-34: longer scene names, so the bar may use the full slide width */
+    #money-viewer .viewer-bar, #truck-money-viewer .viewer-bar { width: min(100%, 1200px); gap: 0.6em; }
+    #money-viewer .psnr, #truck-money-viewer .psnr { margin-left: -0.15em; }
+
+    /* Slide 37: progressive decoding */
+    .prog { display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: minmax(0, 1fr); gap: 32px; height: 700px; }
+    .prog-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .prog-main canvas { flex: 1; width: 100%; min-height: 0; display: block; cursor: grab; touch-action: none; outline: none; }
+    .prog-main canvas:active { cursor: grabbing; }
+    .prog-main .player-bar { width: 100%; }
+    .prog-main .time { min-width: 7em; }
+    .prog-main .prog-status { white-space: nowrap; }
+    .prog-main .prog-status:empty { display: none; }
+    .prog-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 0; }
+    .reveal .prog-side h2 { font-size: 1.75em; line-height: 1.08; margin: 0 0 0.45em; text-wrap: balance; }
+    .reveal .prog-side .prog-order { font-size: 0.6em; color: var(--ink-2); line-height: 1.4; margin: 0 0 0.5em; }
+    .reveal .prog-side .prog-order b { color: var(--ink); font-weight: 640; }
+    .prog-stats { margin: 0 0 0.6em; font-variant-numeric: tabular-nums lining-nums; }
+    .prog-stats div { display: flex; justify-content: space-between; align-items: baseline; padding: 0.2em 0; border-bottom: 1px solid var(--rule); }
+    .prog-stats dt { font-size: 0.56em; color: var(--ink-2); }
+    .prog-stats dd { margin: 0; font-size: 0.74em; font-weight: 640; color: var(--ink); line-height: 1.2; }
+    .prog-stats small { font-size: 0.7em; font-weight: 500; color: var(--ink-2); vertical-align: baseline; }
+    .prog-chart { width: 100%; height: auto; display: block; overflow: visible; }
+    .prog-chart .grid line { stroke: var(--rule); stroke-width: 1; }
+    .prog-chart .axis text { font-size: 13px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .prog-chart .axis .title { font-size: 13px; fill: var(--ink-2); font-weight: 600; }
+    .prog-chart .curve { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linejoin: round; }
+    .prog-chart .done { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+    .prog-chart .now { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; }
+    .prog-chart .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+    .prog-chart .cmp-curve { fill: none; stroke: #eb6834; stroke-width: 2; stroke-linejoin: round; }
+    .prog-key { display: flex; flex-wrap: wrap; gap: 0.25em 1.1em; font-size: 0.46em; color: var(--ink-2); margin: 0 0 0.35em; }
+    .prog-key span { display: inline-flex; align-items: center; gap: 0.45em; white-space: nowrap; }
+    .prog-key i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; }
+    .prog-key .k-done { background: var(--accent); }
+    .prog-key .k-compare { background: #eb6834; }
+    .prog-chart .boundary { stroke: var(--ink-3); stroke-width: 1; }
+    .prog-chart .boundary-label { font-size: 12px; fill: var(--ink-2); }
+    .reveal .prog-side .calc-note { font-size: 0.42em; color: var(--ink-2); line-height: 1.45; margin: 0.9em 0 0; }
+    .viewer .scene-name { white-space: nowrap; }
+
+    /* Slide 19: how Sketch and Patch are stored (two columns, as slide 15) */
+    .reveal .content .approaches.two.store ul { font-size: 0.86em; }
+
+    /* Slide 20: the predictive model */
+    .model { display: flex; flex-direction: column; align-items: center; gap: 44px; }
+    .model .formula {
+      font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Times New Roman', serif;
+      font-size: 1.5em; color: var(--ink); letter-spacing: 0.01em; white-space: nowrap;
+    }
+    .model .formula i { font-style: italic; }
+    .model .formula sub { font-size: 0.55em; vertical-align: -0.35em; font-style: italic; }
+    .model .formula sup { font-size: 0.55em; vertical-align: 0.9em; font-style: italic; }
+    .model .formula .op { font-size: 1.35em; vertical-align: -0.12em; margin: 0 0.06em; }
+    .model .formula .lim { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1; margin-right: 0.15em; }
+    .model .formula .lim small { font-size: 0.42em; font-style: italic; }
+    .model .formula { display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
+    .model .formula .sub-formula { font-size: 0.72em; color: var(--ink-2); }
+    .model .formula sup { margin-right: 0.08em; }
+    .model dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 16px 28px; margin: 0; font-size: 0.74em; max-width: 30em; }
+    .model dt { font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Times New Roman', serif; font-style: italic; font-size: 1.2em; color: var(--accent); text-align: right; line-height: 1.2; }
+    .model dd { margin: 0; color: var(--ink-2); line-height: 1.35; }
+    .model dd b { color: var(--ink); font-weight: 640; }
+
+    /* Slide 21: one cluster, original / fit / error */
+    #cluster-viewer .viewer-bar { justify-content: center; }
+    #cluster-viewer .scene-name { white-space: nowrap; }
+    #cluster-viewer [data-status] { font-variant-numeric: tabular-nums; }
+    #cluster-viewer .legend { display: none; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #cluster-viewer.show-error .legend { display: inline-flex; }
+    #cluster-viewer .legend i {
+      display: block; width: 110px; height: 10px; border-radius: 5px;
+      background: linear-gradient(90deg, rgb(51 64 92), rgb(230 161 41), rgb(204 28 46));
+    }
+
+    /* Slides 22-25: Sketch pipeline roadmap (Cluster -> Fit -> Split -> Recover), current step highlighted */
+    .reveal .content .head { display: flex; align-items: center; justify-content: space-between; gap: 32px; }
+    .roadmap svg { display: block; width: 470px; height: auto; overflow: visible; }
+    .roadmap .link { stroke: oklch(0.86 0.01 258); stroke-width: 2; }
+    .roadmap .link.done { stroke: var(--accent); }
+    .roadmap .node > circle { fill: var(--bg); stroke: oklch(0.86 0.01 258); stroke-width: 2; }
+    .roadmap .node .icon { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .roadmap .node .icon .dot { fill: var(--ink-3); stroke: none; }
+    .roadmap .node text { font-family: var(--sans); font-size: 15px; font-weight: 600; fill: var(--ink-3); text-anchor: middle; }
+    .roadmap .node.done > circle { stroke: var(--accent); }
+    .roadmap .node.done .icon { stroke: var(--accent); }
+    .roadmap .node.done .icon .dot { fill: var(--accent); }
+    .roadmap .node.done text { fill: var(--ink-2); }
+    .roadmap .node.current > circle { fill: var(--accent); stroke: var(--accent); }
+    .roadmap .node.current .halo { fill: var(--accent-soft); stroke: none; }
+    .roadmap .node.current .icon { stroke: var(--bg); }
+    .roadmap .node.current .icon .dot { fill: var(--bg); }
+    .roadmap .node.current text { fill: var(--ink); font-weight: 700; }
+    /* The roadmap makes the heading row 20px taller; start the body 20px sooner so bullets line up with other slides. */
+    .reveal .content .body.pipeline { padding-top: 36px; }
+    .reveal .content .pipeline ul { max-width: 34em; }
+    .reveal .content .pipeline .lead { margin: 0 0 1.1em; font-size: 0.92em; color: var(--ink-2); max-width: 36em; line-height: 1.35; text-wrap: pretty; }
+    .reveal .content .pipeline li b { color: var(--ink); font-weight: 640; }
+    .reveal .content .pipeline li { color: var(--ink-2); }
+
+    /* Slide 26: Sketch Gaussian attributes; rows shared by a whole cluster are tinted */
+    .reveal .content table.attrs.sketch { font-size: 0.7em; table-layout: fixed; }
+    .reveal table.attrs.sketch td:last-child { font-size: 1em; }
+    .reveal table.attrs.sketch td .all { color: var(--ink); font-weight: 680; }
+    .reveal table.attrs.sketch tr.group td { background: oklch(0.96 0.025 263); color: oklch(0.45 0.13 263); font-size: 0.74em; font-weight: 650; padding-top: 0.75em; padding-bottom: 0.2em; border-bottom: 0; text-align: left; }
+    .reveal table.attrs.sketch th, .reveal table.attrs.sketch td { padding: 0.34em 0.5em; }
+    .reveal table.attrs.sketch th:nth-child(2), .reveal table.attrs.sketch td.n { text-align: right; width: 24%; color: var(--accent); font-weight: 640; }
+    .reveal table.attrs.sketch th:last-child { width: 24%; text-align: right; }
+    .reveal table.attrs.sketch td.bits, .reveal table.attrs.sketch td.tag { padding-left: 1em; }
+    .reveal table.attrs.sketch td.bits {
+      text-align: left; vertical-align: middle; font-size: 0.82em; font-weight: 500; color: var(--ink-2);
+      line-height: 1.3; border-left: 2px solid var(--accent);
+    }
+    .reveal table.attrs.sketch td.bits b { color: var(--accent); font-weight: 680; font-size: 1.15em; }
+    .reveal table.attrs.sketch tr.shared td { background: oklch(0.96 0.025 263); color: var(--ink-2); }
+    .reveal table.attrs.sketch tr.shared td.n { color: oklch(0.45 0.13 263); font-weight: 600; }
+    .reveal table.attrs.sketch tr.shared td.tag { color: oklch(0.45 0.13 263); font-size: 0.82em; font-weight: 600; text-align: left; vertical-align: middle; }
+    .reveal table.attrs.sketch tr.shared + tr.shared td { border-top: 1px solid oklch(0.91 0.03 263); }
+    .reveal table.attrs.sketch tr.shared td { border-bottom: 0; }
+    .reveal table.attrs.sketch i sub { font-size: 0.7em; }
+    .reveal .content .table-note { margin: 0.7em 0 0; font-size: 0.46em; color: var(--ink-2); }
+    .reveal .content .table-note i { font-family: "Times New Roman", "Times", serif; font-size: 1.15em; }
+
+    /* Slide 28: how the Sketch is coded; bullets left, Draco in three steps right */
+    .draco { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 48px; align-items: start; }
+    .reveal .draco ul { font-size: 0.9em; }
+    .reveal .draco .aside { color: var(--ink-3); font-size: 0.8em; white-space: nowrap; }
+    .reveal .draco figure { margin: 0; }
+    .reveal .draco figcaption { font-size: 0.5em; font-weight: 640; color: var(--ink); margin-bottom: 0.6em; padding-bottom: 0.4em; border-bottom: 2px solid var(--accent); }
+    .draco svg { width: 100%; height: auto; display: block; }
+    .draco .box { fill: oklch(0.97 0.006 258); stroke: var(--rule-strong); stroke-width: 1.5; }
+    .draco .grid { stroke: var(--rule); stroke-width: 1; }
+    .draco .split { stroke: var(--accent); stroke-width: 2.5; }
+    .draco .split2 { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+    .draco .pt { fill: var(--ink); }
+    .draco .n { font-size: 15px; font-weight: 700; fill: var(--accent); text-anchor: middle; }
+    .draco .bits rect { fill: oklch(0.95 0.03 263); stroke: var(--accent); stroke-width: 1.5; }
+    .draco .bit { font-size: 17px; font-weight: 700; fill: var(--accent); text-anchor: middle; }
+    .draco .step { font-size: 19px; font-weight: 700; fill: var(--ink); }
+    .draco .cap { font-size: 16px; fill: var(--ink-2); }
+
+    /* Slide 30: Patch codec diagram, reuses the slide 28 layout */
+    .patch-codec-slide .draco { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 40px; }
+    .reveal .patch-codec-slide .draco ul { font-size: 0.72em; max-width: none; }
+    .reveal .patch-codec-slide li + li { margin-top: 0.6em; }
+    .reveal .patch-codec-slide table.cb { margin: 0.4em 0 0; font-size: 0.72em; border-collapse: collapse; width: auto; }
+    .reveal .patch-codec-slide table.cb th, .reveal .patch-codec-slide table.cb td { padding: 0.12em 0.9em 0.12em 0; border: 0; border-bottom: 1px solid var(--rule); text-align: left; }
+    .reveal .patch-codec-slide table.cb th { font-weight: 640; color: var(--ink-2); }
+    .reveal .patch-codec-slide table.cb td:last-child, .reveal .patch-codec-slide table.cb th:last-child { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+    .reveal .patch-codec-slide table.cb tr.tot td { font-weight: 640; border-bottom: 0; }
+    .reveal .patch-codec-slide .aside { color: var(--ink-3); font-size: 0.8em; white-space: nowrap; }
+    .reveal .patch-codec-slide .calc-note { font-size: 0.42em; margin-top: 0.8em; }
+    .draco .chip { fill: #fff; stroke: var(--rule-strong); stroke-width: 1.5; }
+    .draco .chipt { font-size: 14px; font-weight: 600; fill: var(--ink); text-anchor: middle; }
+    .draco .arrow { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round; }
+    .draco .book rect { fill: oklch(0.97 0.006 258); stroke: var(--rule-strong); stroke-width: 1; }
+    .draco .book rect.hit { fill: oklch(0.95 0.03 263); stroke: var(--accent); stroke-width: 2; }
+    .draco .zcurve { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+    .draco .pl0 { fill: oklch(0.88 0.05 263); } .draco .pl1 { fill: oklch(0.90 0.06 75); } .draco .pl2 { fill: oklch(0.90 0.04 200); }
+    .draco .pl3 { fill: oklch(0.90 0.05 150); } .draco .pl4 { fill: oklch(0.90 0.05 320); }
+    .draco .pll { font-size: 12px; font-weight: 600; fill: var(--ink); }
+
+    /* Slide 42: Conclusion; Slide 43: authors */
+    .reveal .concl-slide ul { max-width: 34em; font-size: 1.1em; }
+    .reveal .concl-slide .body { padding-bottom: 32px; }
+    .reveal .concl-slide .open-q { margin: 1.4em 0 0; max-width: 34em; padding: 0.6em 0.9em; border-radius: 10px; background: var(--accent-soft); font-size: 1.1em; }
+    .reveal .concl-slide .open-q b { color: var(--accent); }
+    .reveal .authors-slide .authors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-top: 0.2em; }
+    .reveal .authors-slide figure { margin: 0; text-align: center; }
+    .reveal .authors-slide .ph { width: 168px; height: 168px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto 0.5em; background: var(--accent-soft); }
+    .reveal .authors-slide .ph.initials { display: grid; place-items: center; font-size: 56px; font-weight: 600; color: var(--accent); }
+    .reveal .authors-slide figcaption b { display: block; font-size: 0.82em; white-space: nowrap; }
+    .reveal .authors-slide figcaption span { display: block; font-size: 0.68em; color: var(--ink-2); line-height: 1.35; margin-top: 0.2em; }
+    .reveal .authors-slide .ref { margin-top: 1.4em; font-size: 0.68em; color: var(--ink-2); line-height: 1.5; }
+    .reveal .authors-slide .ref i { color: var(--ink); }
+    /* Slides 44-49: related work from our group (LapisGS, LiftGS, PennyGS, GSVC, P-GSVC, Fast-GSVC) */
+    .reveal .work-slide .venue { margin: 0.35em 0 0; font-size: 0.6em; color: var(--ink-2); }
+    .reveal .work-slide .body { padding: 30px 0 58px; }
+    .reveal .work-slide .work { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px; align-items: center; }
+    .reveal .work-slide ul { font-size: 0.62em; max-width: none; }
+    .reveal .work-slide li { color: var(--ink-2); }
+    .reveal .work-slide li + li { margin-top: 0.75em; }
+    .reveal .work-slide li b { color: var(--ink); font-weight: 640; }
+    .reveal .work-slide figure { margin: 0; }
+    .reveal .work-slide svg { width: 100%; height: auto; display: block; font-family: var(--sans); }
+    .reveal .work-slide .demo { display: block; max-width: 100%; max-height: 340px; width: auto; height: auto; margin: 0 auto; border-radius: 6px; }
+    .reveal .work-slide .demo-pair { display: grid; gap: 8px; justify-items: center; }
+    .reveal .work-slide .demo-pair img { display: block; max-width: 100%; max-height: 150px; width: auto; height: auto; border-radius: 6px; }
+    .reveal .lod-switch { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 22px; align-items: center; }
+    .reveal .lod-switch figcaption { grid-column: 1 / -1; }
+    .reveal .lod-view { position: relative; }
+    .reveal .lod-view img { display: block; height: 330px; width: auto; }
+    .reveal .lod-size { position: absolute; left: 0; bottom: 6px; padding: 0.2em 0.5em; border-radius: 6px; background: var(--night); color: var(--on-night); font-size: 0.5em; font-weight: 640; white-space: nowrap; }
+    .reveal .lod-table { border-collapse: collapse; font-size: 0.5em; width: 100%; }
+    .reveal .lod-table th { text-align: left; font-weight: 600; color: var(--ink-2); padding: 0.3em 0.6em; border-bottom: 1px solid var(--rule-strong); }
+    .reveal .lod-table td { padding: 0.45em 0.6em; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+    .reveal .lod-table td:last-child, .reveal .lod-table th:last-child { text-align: right; }
+    .reveal .lod-table tbody tr { cursor: pointer; }
+    .reveal .lod-table tbody tr:hover { background: var(--accent-soft); }
+    .reveal .lod-table tbody tr.on { background: var(--accent); color: var(--on-night); }
+    .reveal .lod-table td.bar { width: 40%; padding-right: 0; }
+    .reveal .lod-table td:last-child { white-space: nowrap; }
+    .reveal .lod-table td.bar i { display: block; height: 12px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); }
+    .reveal .lod-table tbody tr.on td.bar i { background: var(--on-night); }
+    .reveal .half-view { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; }
+    .reveal .half-view video { display: block; width: 100%; height: 200%; margin: 0; max-width: none; max-height: none; object-fit: fill; transition: transform 240ms cubic-bezier(0.25, 1, 0.5, 1); }
+    .reveal .half-view[data-half="bottom"] video { transform: translateY(-50%); }
+    .reveal .view-bar { display: flex; justify-content: center; padding-top: 0.5em; font-size: 0.5em; }
+    .reveal .view-bar .toggle button { padding: 0.4em 1em; }
+    @media (prefers-reduced-motion: reduce) { .reveal .half-view video { transition: none; } }
+    .reveal .tri { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; touch-action: none; cursor: ew-resize; user-select: none; }
+    .reveal .tri video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; pointer-events: none; }
+    .reveal .tri canvas { position: relative; display: block; width: 100%; height: 100%; }
+    .reveal .tri-bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px oklch(0.25 0.025 258 / 0.25); pointer-events: none; }
+    .reveal .tri-knob { position: absolute; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px oklch(0.25 0.025 258 / 0.35); display: grid; place-items: center; pointer-events: none; }
+    .reveal .tri-knob svg { width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .reveal .tri-tag { position: absolute; top: 8px; padding: 5px 9px; border-radius: 6px; font-size: 13px; font-weight: 640; line-height: 1.3; background: oklch(0.2 0.035 262 / 0.78); color: #fff; pointer-events: none; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); white-space: nowrap; }
+    .reveal .tri-player .player-bar { width: 100%; padding-top: 0.4em; font-size: 0.5em; }
+    .reveal .tri-player .play { width: 36px; height: 36px; }
+    .reveal .tri-player .play svg { width: 16px; height: 16px; }
+    .reveal .lod-note { font-size: 0.42em; color: var(--ink-2); line-height: 1.4; margin: 0.8em 0 0; }
+    .reveal .work-slide figcaption { font-size: 0.46em; color: var(--ink-2); line-height: 1.4; margin-top: 0.6em; text-wrap: pretty; }
+    .reveal .work-slide .ref { margin-top: auto; padding-top: 0.8em; font-size: 0.46em; color: var(--ink-2); line-height: 1.45; }
+    .reveal .work-slide .ref i { color: var(--ink); }
+
+    /* Slide 37: Global Significance */
+    .gs-slide .draco { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 40px; }
+    .reveal .gs-slide .draco ul { font-size: 0.7em; max-width: none; }
+    .reveal .gs-slide li + li { margin-top: 0.55em; }
+    .reveal .gs-slide .aside { color: var(--ink-3); font-size: 0.8em; }
+    .reveal .gs-slide .gs-formula { font-size: 0.72em; margin: 1.1em 0 0; padding: 0.55em 0.8em; border-radius: 10px; background: oklch(0.97 0.006 258); color: var(--ink); font-variant-numeric: lining-nums; white-space: nowrap; }
+    .gs-formula .sum { font-size: 1.25em; }
+    .reveal .gs-slide .body { padding: 36px 0 36px; }
+    .reveal .gs-slide .calc-note { font-size: 0.4em; margin-top: 1.2em; }
+    .gs-slide .gs-cam { fill: oklch(0.95 0.006 258); stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round; }
+    .gs-slide .gs-plane { stroke: var(--ink-3); stroke-width: 2; }
+    .gs-slide .gs-pixel { fill: var(--accent); }
+    .gs-slide .gs-ray { stroke: var(--accent); stroke-width: 2; }
+    .gs-slide .gs-headp { fill: var(--accent); }
+    .gs-slide .gs-g { stroke: var(--bg); stroke-width: 2; }
+    .gs-slide .g1 { fill: #eda100; fill-opacity: 0.6; } .gs-slide .g2 { fill: #1baf7a; fill-opacity: 0.5; } .gs-slide .g3 { fill: #e87ba4; fill-opacity: 0.8; }
+    .gs-slide .gs-name { font-size: 17px; font-weight: 640; fill: var(--ink); text-anchor: middle; }
+    .gs-slide .gs-small { font-size: 13px; fill: var(--ink-2); }
+    .gs-slide .gs-tab text { font-size: 17px; fill: var(--ink-2); text-anchor: middle; font-variant-numeric: tabular-nums; }
+    .gs-slide .gs-tab text[text-anchor="end"] { text-anchor: end; font-style: italic; }
+    .gs-slide .gs-tab .gs-w { fill: var(--ink); font-weight: 700; }
+    .gs-slide .gs-rule { stroke: var(--rule-strong); stroke-width: 1; }
+
+    /* Slide 33: PSNR vs log size, one line per scene */
+    .reveal .rd-slide .body { padding-top: 28px; padding-bottom: 40px; }
+    .reveal .rd-slide .venue { margin: 0.35em 0 0; font-size: 0.6em; color: var(--ink-2); }
+    .reveal .rd-slide .venue + .body { padding-top: 14px; }
+    .rd { position: relative; font-size: 0.5em; color: var(--ink-2); }
+    .rd-legend { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+    .rd-legend button { font: inherit; font-size: 0.95em; display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px 3px 9px; border-radius: 999px; border: 1px solid var(--rule); background: transparent; color: var(--ink); cursor: pointer; }
+    .rd-legend button[aria-pressed="false"] { color: var(--ink-3); opacity: 0.55; }
+    .rd-legend .sw { width: 14px; height: 3px; border-radius: 2px; }
+    .rd-plot { position: relative; }
+    .rd svg { width: 100%; height: auto; display: block; overflow: visible; }
+    .rd .grid line { stroke: var(--rule); stroke-width: 1; }
+    .rd .axis text { font-size: 15px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .rd .axis .title { font-size: 15px; fill: var(--ink-2); font-weight: 600; }
+    .rd .series path { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .rd .series circle { stroke: var(--bg); stroke-width: 2; }
+    .rd .series .ext { stroke: var(--bg); stroke-width: 1.5; }
+    .rd-key { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; font-size: 0.95em; color: var(--ink-2); }
+    .rd-key svg { width: 12px; height: 12px; fill: var(--ink-2); margin-left: 6px; }
+    .rd-key .m { color: var(--ink-3); }
+    .rd .series .lbl { font-size: 16px; font-weight: 650; fill: var(--ink); }
+    .rd .series.off { display: none; }
+    .rd .series.dim { opacity: 0.18; }
+    .rd .hit { fill: transparent; cursor: pointer; }
+    .rd .hl { fill: none; stroke: var(--ink); stroke-width: 2; pointer-events: none; }
+    .rd-tip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 6px 10px; font-size: 0.95em; color: var(--ink); white-space: nowrap; box-shadow: 0 2px 8px oklch(0 0 0 / 0.08); transform: translate(-50%, calc(-100% - 12px)); }
+    .rd-tip b { font-weight: 650; }
+    .rd-tip .m { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+    .rd-table { position: absolute; right: 0; top: 0; font-size: 0.9em; }
+    .rd-table summary { cursor: pointer; color: var(--ink-3); list-style: none; padding: 4px 0; }
+    .rd-table[open] table { position: absolute; right: 0; top: 28px; z-index: 2; background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 6px 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .rd-table th, .rd-table td { padding: 2px 8px; border: 0; border-bottom: 1px solid var(--rule); text-align: right; font-size: 0.95em; }
+    .rd-table th:first-child, .rd-table td:first-child { text-align: left; }
+
+    /* Slide 34: decoding time bars */
+    .reveal .dec-slide .body { padding-top: 28px; padding-bottom: 40px; }
+    .dec { position: relative; font-size: 0.5em; color: var(--ink-2); }
+    .dec-legend { display: flex; gap: 18px; align-items: center; margin-bottom: 6px; color: var(--ink); }
+    .dec-legend span { display: inline-flex; align-items: center; gap: 7px; }
+    .dec-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+    .dec-plot { position: relative; }
+    .dec svg { width: 100%; height: auto; display: block; overflow: visible; }
+    .dec .grid line { stroke: var(--rule); stroke-width: 1; }
+    .dec .axis text { font-size: 15px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .dec .axis .title { fill: var(--ink-2); font-weight: 600; }
+    .dec .axis .grp { font-size: 17px; fill: var(--ink); font-weight: 650; }
+    .dec .val { font-size: 14px; fill: var(--ink); font-variant-numeric: tabular-nums; text-anchor: middle; }
+    .dec .na { font-size: 14px; fill: var(--ink-3); text-anchor: middle; font-style: italic; }
+    .dec rect.bar { cursor: default; }
+    .reveal .content .dec .calc-note { font-size: 0.9em; margin-top: 0.6em; max-width: none; }
+
+    /* Slide 27: back-of-the-envelope byte count */
+    .reveal .calc-slide .body { padding-top: 24px; padding-bottom: 30px; }
+    .calc { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 56px; align-items: start; }
+    .calc h3 { font-size: 0.74em; font-weight: 640; margin: 0 0 0.7em; padding-bottom: 0.45em; border-bottom: 2px solid var(--accent); }
+    .calc .rows { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 18px; font-size: 0.56em; font-variant-numeric: tabular-nums; }
+    .calc .rows > * { padding: 0.3em 0; border-bottom: 1px solid var(--rule); color: var(--ink-2); }
+    .calc .rows .op { text-align: right; color: var(--ink-3); white-space: nowrap; }
+    .calc .rows .b { text-align: right; color: var(--ink); font-weight: 620; white-space: nowrap; }
+    .calc .rows .sub { color: var(--ink-3); font-size: 0.88em; padding-top: 0.6em; border-bottom: 0; grid-column: 1 / -1; font-weight: 600; }
+    .calc .rows .total { color: var(--ink); font-weight: 680; border-bottom: 0; border-top: 2px solid var(--rule-strong); }
+    .calc .rows .total.b { color: var(--accent); font-size: 1.15em; }
+    .calc .rows .shared { background: oklch(0.96 0.025 263); }
+    .calc .rows .shared:first-of-type { padding-left: 0.4em; }
+    .calc .verdict { grid-column: 1 / -1; margin: -0.6em 0 0; font-size: 0.9em; font-weight: 640; color: var(--ink); text-align: center; }
+    .calc .verdict em { font-style: normal; color: var(--accent); }
+    .reveal .content .calc-note { margin: 0.9em 0 0; font-size: 0.4em; line-height: 1.45; color: var(--ink-2); max-width: 64em; }
+
+    /* Slide 28: Patch precision, before/after comparison slider */
+    .reveal .content.patch-slide { padding-bottom: 0; }
+    .reveal .patch-slide .lead { margin: 0.35em 0 0; font-size: 0.66em; color: var(--ink-2); line-height: 1.35; max-width: 52em; }
+    .reveal .patch-slide .lead b { color: var(--ink); font-weight: 640; }
+    .compare-wrap { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 0 52px; min-height: 0; }
+    .compare-wrap .stage { flex: 1; min-height: 0; display: flex; justify-content: center; }
+    .compare {
+      position: relative; height: 100%; aspect-ratio: var(--ar, 1.52); max-width: 100%; overflow: hidden; border-radius: 6px; background: oklch(0.95 0.006 258);
+      cursor: ew-resize; touch-action: none; user-select: none;
+    }
+    .reveal .compare img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; max-width: none; max-height: none; object-fit: contain; pointer-events: none; }
+    .compare .right { clip-path: inset(0 0 0 var(--split, 50%)); }
+    .compare .divider { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px oklch(0.25 0.025 258 / 0.25); pointer-events: none; }
+    .compare .knob {
+      position: absolute; top: 50%; left: var(--split, 50%); width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%;
+      background: #fff; box-shadow: 0 1px 6px oklch(0.25 0.025 258 / 0.35); display: grid; place-items: center; pointer-events: none;
+    }
+    .compare .knob svg { width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .compare .tag {
+      position: absolute; top: 10px; padding: 7px 11px; border-radius: 6px; font-size: 15px; line-height: 1.3;
+      background: oklch(0.2 0.035 262 / 0.78); color: #fff; font-variant-numeric: tabular-nums; pointer-events: none;
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    }
+    .compare .tag b { display: block; font-weight: 640; }
+    .compare .tag span { color: oklch(0.86 0.03 258); }
+    .compare .tag em { font-style: normal; color: oklch(0.86 0.15 82); font-weight: 650; }
+    .compare .tag.l { left: 10px; }
+    .compare .tag.r { right: 10px; text-align: right; }
+    .compare .missing { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); font-size: 18px; }
+    .compare .missing[hidden] { display: none; }
+    .compare-bar { display: flex; align-items: center; justify-content: center; gap: 18px; font-size: 0.5em; }
+    .compare-bar .toggle button { padding: 0.4em 1em; }
+    .compare-bar .cmp-src { color: var(--ink-2); }
+
+    /* Reveal chrome */
+    .reveal .progress { height: 3px; color: var(--accent); background: transparent; }
+    .reveal .slide-number {
+      background: transparent; color: var(--ink-3);
+      font-family: var(--sans); font-size: 15px; font-variant-numeric: tabular-nums;
+      left: 22px; right: auto; bottom: 14px;
+    }
+    .reveal .controls { color: var(--ink-3); }
+    .reveal.has-dark-background .slide-number, .reveal.has-dark-background .controls { color: var(--on-night-2); }
+    .reveal .talk-footer {
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30;
+      color: var(--ink-3); font-family: var(--sans); font-size: 15px; white-space: nowrap; pointer-events: none;
+    }
+    .reveal.has-dark-background .talk-footer { color: var(--on-night-2); }
+
+    /* Table of contents: icon button beside the slide number, list in a modal dialog */
+    .reveal .slide-number { left: 56px; }
+    .reveal .toc-btn {
+      position: absolute; left: 14px; bottom: 8px; z-index: 31; width: 34px; height: 34px; padding: 0;
+      display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); cursor: pointer;
+      transition: color 0.15s, background-color 0.15s;
+    }
+    .reveal .toc-btn:hover { color: var(--accent); background: var(--accent-soft); }
+    .reveal .toc-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
+    .reveal.has-dark-background .toc-btn { color: var(--on-night-2); }
+    .reveal.has-dark-background .toc-btn:hover { color: var(--on-night); background: oklch(0.97 0.008 258 / 0.14); }
+    .toc-btn svg { width: 20px; height: 20px; }
+    dialog.toc {
+      margin: 0; inset: 0 auto 0 0; height: 100dvh; max-height: none; width: min(420px, 92vw); padding: 0; border: 0;
+      background: var(--bg); color: var(--ink); font-family: var(--sans); box-shadow: 0 0 40px oklch(0.2 0.035 262 / 0.25);
+      display: flex; flex-direction: column;
+    }
+    dialog.toc:not([open]) { display: none; }
+    dialog.toc::backdrop { background: oklch(0.2 0.035 262 / 0.35); }
+    dialog.toc[open] { animation: toc-in 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes toc-in { from { transform: translateX(-24px); opacity: 0; } }
+    .toc-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 12px 24px; border-bottom: 1px solid var(--rule); }
+    .toc-head h2 { margin: 0; font-size: 17px; font-weight: 640; letter-spacing: 0; }
+    .toc-head kbd { font: inherit; font-size: 13px; color: var(--ink-3); margin-left: 0.6em; font-weight: 500; }
+    .toc-close { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
+    .toc-close:hover { background: var(--accent-soft); color: var(--accent); }
+    .toc ol { list-style: none; margin: 0; padding: 8px 10px 20px; overflow-y: auto; flex: 1; }
+    .toc li a {
+      display: grid; grid-template-columns: 2.2em 1fr; gap: 0.5em; padding: 6px 14px; border-radius: 8px;
+      color: var(--ink-2); text-decoration: none !important; font-size: 15px; line-height: 1.3;
+    }
+    .toc li a .n { color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
+    .toc li a:hover, .toc li a:focus-visible { outline: none; background: oklch(0.95 0.006 258); color: var(--ink); }
+    .toc li.part a { color: var(--ink); font-weight: 640; margin-top: 10px; }
+    .toc li.part:first-child a { margin-top: 0; }
+    .toc li a[aria-current="true"] { background: var(--accent); color: var(--bg); }
+    .toc li a[aria-current="true"] .n { color: var(--bg); opacity: 0.8; }
+    @media (prefers-reduced-motion: reduce) { dialog.toc[open] { animation: none; } }
+    @media print { .reveal .toc-btn { display: none; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      input.range::-webkit-slider-thumb { transition: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="reveal">
+  <div class="talk-footer">Invited Talk @ 國立清華大學 26 November 2026</div>
+  <button type="button" class="toc-btn" aria-label="Table of contents (T)" title="Table of contents (T)" aria-haspopup="dialog">
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="3.5" cy="5" r="0.6" fill="currentColor"/><circle cx="3.5" cy="10" r="0.6" fill="currentColor"/><circle cx="3.5" cy="15" r="0.6" fill="currentColor"/>
+      <path d="M7.5 5h9M7.5 10h9M7.5 15h9"/>
+    </svg>
+  </button>
+  <div class="slides">
+
+    <!-- 1 -->
+    <section class="title-slide" data-background-color="#0e1626" data-background-image="assets/title-splats.svg" data-background-size="cover">
+      <h1>Towards&nbsp;<span class="nowrap">Structure-Aware</span>&nbsp;and Efficient 3D Gaussian Representations</h1>
+      <p class="byline"><strong>黃瑋璨</strong><br>新加坡國立大學 計算機系</p>
+    </section>
+
+    <!-- 2 -->
+    <section class="title-slide" data-background-color="#0e1626" data-background-image="assets/title-splats.svg" data-background-size="cover">
+      <h1>Towards&nbsp;<span class="nowrap">Structure-Aware</span>&nbsp;and Efficient <span class="hl">3D Gaussian</span> Representations</h1>
+      <p class="byline"><strong>黃瑋璨</strong><br>新加坡國立大學 計算機系</p>
+    </section>
+
+    <!-- 3 -->
+    <section class="content">
+      <h2>3D Gaussian</h2>
+      <div class="body">
+      <ul class="large">
+        <li>A soft, learnable, primitive for representing a 3D scene</li>
+        <li>Projected (“splatted”) to 2D for rendering</li>
+      </ul>
+      </div>
+    </section>
+
+    <!-- 4: viewer with adjustable footprint size -->
+    <section id="viewer-slide" data-toc="Lego: Gaussians up close">
+      <div class="viewer" id="lego-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Trained Lego scene made of 3D Gaussians; drag to rotate, scroll to zoom, Q W E A S D to move, 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <label for="footprint">Footprint size</label>
+          <input id="footprint" class="range" type="range" min="0" max="1" step="0.005" value="0.06" data-prevent-swipe>
+          <output for="footprint"></output>
+          <span data-status>Loading…</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 -->
+    <section class="content">
+      <h2>3D Gaussian Attributes</h2>
+      <div class="body">
+      <table class="attrs">
+        <thead><tr><th>Attributes</th><th>Number of Values</th></tr></thead>
+        <tbody>
+          <tr><td>Position of the center in x, y, z</td><td>3</td></tr>
+          <tr><td>Scaling factor</td><td>3</td></tr>
+          <tr><td>Rotation</td><td>4</td></tr>
+          <tr><td>Opacity</td><td>1</td></tr>
+          <tr><td>Spherical harmonics (view-dependent colors)</td><td>3(<i>L</i> + 1)<sup>2</sup></td></tr>
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <!-- 6 -->
+    <section class="content">
+      <h2>How to construct a 3D Gaussian Scene</h2>
+      <div class="body">
+      <ul>
+        <li>Gather a set of images with camera pose</li>
+        <li>Initialize a set of 3D Gaussians (e.g., randomly, using SfM, etc)</li>
+        <li>Repeatedly adjust the Gaussian parameters so that their projection fits the images</li>
+        <li>Add more Gaussians if needed; Remove useless Gaussians</li>
+      </ul>
+      </div>
+    </section>
+
+    <!-- 9: lego training video -->
+    <section class="video-slide" data-toc="Training in action">
+      <div class="player" id="training-player">
+        <video class="full" data-autoplay loop muted playsinline preload="auto" src="assets/unit-7-training-process.mp4"></video>
+        <div class="player-bar">
+          <button type="button" class="play" aria-label="Pause" data-prevent-swipe>
+            <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+            <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+          </button>
+          <input class="range seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek" data-prevent-swipe>
+          <output class="time">0:00 / 0:00</output>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7: training steps -->
+    <section class="figure-slide" data-toc="The minimal training loop">
+<svg class="figure" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 730" role="img" aria-labelledby="loop-title loop-desc">
+  <title id="loop-title">Data flow of the minimal 3DGS training loop</title>
+  <desc id="loop-desc">The splat parameters sit outside the loop and are read by the renderer. Each iteration runs five steps in order: sample a training view, differentiably render the current splats, compute the loss against the target image, backpropagate the loss to every parameter, and let the optimizer update the parameters. The updated parameters are written back and the next iteration begins.</desc>
+
+  <defs>
+    <marker id="loop-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 Z" fill="#475569"/>
+    </marker>
+    <marker id="loop-arrow-blue" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 Z" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="730" fill="#ffffff"/>
+
+  <text x="450" y="34" text-anchor="middle"  font-size="22" font-weight="700" fill="#1f2933">
+    The minimal training loop
+  </text>
+  <text x="450" y="58" text-anchor="middle"  font-size="14" fill="#52606d">
+    Nothing is created or removed here — only the existing splats' parameters change.
+  </text>
+
+  <!-- the repeated part of the algorithm -->
+  <rect x="330" y="90" width="550" height="620" rx="12" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="605" y="82" text-anchor="middle"  font-size="13" fill="#64748b">
+    one iteration, repeated for a fixed number of iterations
+  </text>
+
+  <!-- data-flow arrows -->
+  <g fill="none" stroke="#475569" stroke-width="2" marker-end="url(#loop-arrow)">
+    <path d="M 145,176 L 145,240"/>
+    <path d="M 510,176 L 510,240"/>
+    <path d="M 510,306 L 510,370"/>
+    <path d="M 510,436 L 510,500"/>
+    <path d="M 510,566 L 510,630"/>
+    <path d="M 670,143 L 780,143 L 780,403 L 670,403"/>
+  </g>
+  <g fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#loop-arrow-blue)">
+    <path d="M 250,273 L 350,273"/>
+    <path d="M 350,663 L 150,663 L 150,540"/>
+  </g>
+
+  <!-- what flows along each arrow -->
+  <g  font-size="13" fill="#52606d">
+    <text x="155" y="212">M splats</text>
+    <text x="525" y="212">camera pose</text>
+    <text x="525" y="342">rendered image</text>
+    <text x="525" y="472">loss L, a single number</text>
+    <text x="525" y="602">gradients, one per parameter</text>
+    <text x="790" y="270">target image</text>
+    <text x="300" y="263" text-anchor="middle" fill="#1d4ed8">current &#952;</text>
+    <text x="250" y="653" text-anchor="middle" fill="#1d4ed8">updated &#952;</text>
+  </g>
+
+  <g >
+    <!-- initialization, outside the loop -->
+    <rect x="40" y="110" width="210" height="66" rx="8" fill="#e5e7eb" stroke="#6b7280" stroke-width="2"/>
+    <text x="145" y="138" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Initialize</text>
+    <text x="145" y="160" text-anchor="middle" font-size="13" fill="#1f2933">random splats in a scene box</text>
+
+    <!-- the state the loop reads and writes -->
+    <rect x="40" y="240" width="210" height="300" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <text x="145" y="278" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Splat parameters &#952;</text>
+    <text x="145" y="300" text-anchor="middle" font-size="12" fill="#52606d">M splats, all trainable</text>
+    <text x="145" y="336" text-anchor="middle" font-size="13" fill="#1f2933">centres &#956;</text>
+    <text x="145" y="358" text-anchor="middle" font-size="13" fill="#1f2933">log-scales &#8467;</text>
+    <text x="145" y="380" text-anchor="middle" font-size="13" fill="#1f2933">quaternions q</text>
+    <text x="145" y="402" text-anchor="middle" font-size="13" fill="#1f2933">opacity logits o</text>
+    <text x="145" y="424" text-anchor="middle" font-size="13" fill="#1f2933">colours c</text>
+    <text x="145" y="482" text-anchor="middle" font-size="12" fill="#52606d">read by the renderer,</text>
+    <text x="145" y="502" text-anchor="middle" font-size="12" fill="#52606d">written by the optimizer</text>
+
+    <!-- step 1 -->
+    <rect x="350" y="110" width="320" height="66" rx="8" fill="#f3f4f6" stroke="#9ca3af" stroke-width="2"/>
+    <text x="510" y="138" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">1. Sample a training view</text>
+    <text x="510" y="160" text-anchor="middle" font-size="13" fill="#1f2933">one posed image from the training split</text>
+
+    <!-- step 2 -->
+    <rect x="350" y="240" width="320" height="66" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="510" y="268" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">2. Differentiable render</text>
+    <text x="510" y="290" text-anchor="middle" font-size="13" fill="#1f2933">project, sort, alpha-composite every splat</text>
+
+    <!-- step 3 -->
+    <rect x="350" y="370" width="320" height="66" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+    <text x="510" y="398" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">3. Compute the loss</text>
+    <text x="510" y="420" text-anchor="middle" font-size="13" fill="#1f2933">compare rendered and target pixels (MSE)</text>
+
+    <!-- step 4 -->
+    <rect x="350" y="500" width="320" height="66" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="510" y="528" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">4. Backpropagate</text>
+    <text x="510" y="550" text-anchor="middle" font-size="13" fill="#1f2933">chain rule back through the renderer</text>
+
+    <!-- step 5 -->
+    <rect x="350" y="630" width="320" height="66" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="510" y="658" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">5. Optimizer update</text>
+    <text x="510" y="680" text-anchor="middle" font-size="13" fill="#1f2933">one step downhill for every trainable value</text>
+  </g>
+</svg>
+
+    </section>
+
+    <!-- 8: lifecycle of a splat -->
+    <section class="figure-slide" data-toc="Lifecycle of a splat">
+<svg class="figure" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" role="img" aria-labelledby="life-title life-desc">
+  <title id="life-title">Lifecycle of a splat during 3DGS training</title>
+  <desc id="life-desc">Splats are initialized from sparse points or randomly, then optimized every iteration. On scheduled densification steps they are scored by accumulated position gradient and splat size: small high-gradient splats are cloned, large high-gradient splats are split into two smaller children, and low-opacity splats are pruned. Clones and split children re-enter the active pool with fresh optimizer state; pruned splats leave the scene. A periodic opacity reset lowers the opacity of all active splats.</desc>
+  <defs>
+    <marker id="life-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 Z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="560" fill="#ffffff"/>
+
+  <text x="450" y="30" text-anchor="middle"  font-size="22" font-weight="700" fill="#1f2933">
+    Lifecycle of a splat
+  </text>
+  <text x="450" y="52" text-anchor="middle"  font-size="14" fill="#52606d">
+    Gradient descent runs every iteration; the structural operations are scheduled.
+  </text>
+
+  <g  fill="none" stroke="#475569" stroke-width="2" marker-end="url(#life-arrow)">
+    <!-- initialize into the pool -->
+    <path d="M 220,153 L 322,153"/>
+    <!-- optimizer self-loop -->
+    <path d="M 390,110 C 390,86 510,86 510,110"/>
+    <!-- opacity reset, out and back -->
+    <path d="M 570,138 L 642,138"/>
+    <path d="M 650,172 L 578,172"/>
+    <!-- into the scheduled branch -->
+    <path d="M 450,196 L 450,232"/>
+    <!-- score to the three operations -->
+    <path d="M 350,296 L 350,326 L 155,326 L 155,348"/>
+    <path d="M 450,296 L 450,348"/>
+    <path d="M 550,296 L 550,326 L 745,326 L 745,348"/>
+    <!-- clone and split children return to the pool -->
+    <path d="M 302,492 L 16,492 L 16,214 L 374,214 L 374,196"/>
+    <!-- pruned splats leave -->
+    <path d="M 745,464 L 745,486"/>
+  </g>
+  <g fill="none" stroke="#475569" stroke-width="2">
+    <path d="M 155,464 L 155,492 L 450,492 L 450,464"/>
+  </g>
+
+  <g >
+    <text x="450" y="78" text-anchor="middle" font-size="13" fill="#52606d">optimizer step, every iteration</text>
+    <text x="462" y="220" font-size="13" fill="#52606d">every N iterations</text>
+
+    <!-- initialize -->
+    <rect x="30" y="116" width="190" height="74" rx="8" fill="#e5e7eb" stroke="#6b7280" stroke-width="2"/>
+    <text x="125" y="146" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Initialize</text>
+    <text x="125" y="170" text-anchor="middle" font-size="13" fill="#1f2933">sparse points or random</text>
+
+    <!-- active pool -->
+    <rect x="330" y="110" width="240" height="86" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <text x="450" y="140" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2933">Active splats</text>
+    <text x="450" y="164" text-anchor="middle" font-size="13" fill="#1f2933">position, covariance,</text>
+    <text x="450" y="184" text-anchor="middle" font-size="13" fill="#1f2933">opacity, colour</text>
+
+    <!-- opacity reset -->
+    <rect x="650" y="104" width="220" height="98" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="760" y="132" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Opacity reset</text>
+    <text x="760" y="154" text-anchor="middle" font-size="13" fill="#1f2933">every M iterations</text>
+    <text x="760" y="174" text-anchor="middle" font-size="13" fill="#1f2933">lower all opacities;</text>
+    <text x="760" y="194" text-anchor="middle" font-size="13" fill="#1f2933">unrecovered ones pruned later</text>
+
+    <!-- scoring -->
+    <rect x="290" y="232" width="320" height="64" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+    <text x="450" y="260" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Score splats</text>
+    <text x="450" y="282" text-anchor="middle" font-size="13" fill="#1f2933">accumulated position gradient and splat size</text>
+
+    <!-- clone -->
+    <rect x="30" y="348" width="250" height="116" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <text x="155" y="378" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Clone</text>
+    <text x="155" y="402" text-anchor="middle" font-size="13" fill="#1f2933">small splat, high gradient</text>
+    <text x="155" y="424" text-anchor="middle" font-size="13" fill="#1f2933">exact copy in place</text>
+    <text x="155" y="446" text-anchor="middle" font-size="13" fill="#1f2933">one extra splat</text>
+
+    <!-- split -->
+    <rect x="325" y="348" width="250" height="116" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="450" y="378" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Split</text>
+    <text x="450" y="402" text-anchor="middle" font-size="13" fill="#1f2933">large splat, high gradient</text>
+    <text x="450" y="424" text-anchor="middle" font-size="13" fill="#1f2933">parent removed</text>
+    <text x="450" y="446" text-anchor="middle" font-size="13" fill="#1f2933">two smaller children</text>
+
+    <!-- prune -->
+    <rect x="620" y="348" width="250" height="116" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+    <text x="745" y="378" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2933">Prune</text>
+    <text x="745" y="402" text-anchor="middle" font-size="13" fill="#1f2933">opacity below threshold</text>
+    <text x="745" y="424" text-anchor="middle" font-size="13" fill="#1f2933">also oversized or rarely seen</text>
+    <text x="745" y="446" text-anchor="middle" font-size="13" fill="#1f2933">slot freed</text>
+
+    <!-- terminal -->
+    <rect x="645" y="486" width="200" height="38" rx="8" fill="#f3f4f6" stroke="#9ca3af" stroke-width="2"/>
+    <text x="745" y="511" text-anchor="middle" font-size="13" fill="#1f2933">removed from the scene</text>
+
+    <text x="302" y="516" text-anchor="middle" font-size="13" fill="#52606d">back into the pool with fresh optimizer state</text>
+  </g>
+</svg>
+
+    </section>
+
+    <!-- 10: raw size of scenes -->
+    <section class="content">
+      <h2>Raw Size of 3D Gaussian Scenes</h2>
+      <div class="body sizes">
+        <div class="size-head"><span>Scene</span><span class="count">Gaussians</span><span></span><span class="mb">Size</span></div>
+          <div class="size-row"><span class="scene">Train<small>Tanks and Temples</small></span><span class="count">1,026,508</span><span class="bar"><i style="width:4.39%"></i></span><span class="mb">242 MB</span></div>
+          <div class="size-row"><span class="scene">Bonsai<small>Mip-NeRF 360</small></span><span class="count">1,244,819</span><span class="bar"><i style="width:5.32%"></i></span><span class="mb">294 MB</span></div>
+          <div class="size-row"><span class="scene">Truck<small>Tanks and Temples</small></span><span class="count">2,541,226</span><span class="bar"><i style="width:10.86%"></i></span><span class="mb">600 MB</span></div>
+          <div class="size-row"><span class="scene">Playroom<small>Deep Blending</small></span><span class="count">2,546,116</span><span class="bar"><i style="width:10.89%"></i></span><span class="mb">601 MB</span></div>
+          <div class="size-row"><span class="scene">DrJohnson<small>Deep Blending</small></span><span class="count">3,405,153</span><span class="bar"><i style="width:14.56%"></i></span><span class="mb">804 MB</span></div>
+          <div class="size-row"><span class="scene">Garden<small>Mip-NeRF 360</small></span><span class="count">5,834,784</span><span class="bar"><i style="width:24.95%"></i></span><span class="mb">1.38 GB</span></div>
+          <div class="size-row"><span class="scene">Bicycle<small>Mip-NeRF 360</small></span><span class="count">6,131,954</span><span class="bar"><i style="width:26.22%"></i></span><span class="mb">1.45 GB</span></div>
+          <div class="size-row"><span class="scene">MatrixCity Aerial<small>CityGaussian</small></span><span class="count">23,389,621</span><span class="bar"><i style="width:100.00%"></i></span><span class="mb">5.52 GB</span></div>
+        <p class="source">Official 30K-iteration models (MatrixCity: CityGaussian release), SH degree 3: 59 floats = 236 bytes per Gaussian (the PLY's 3 unused normal floats are not counted).</p>
+      </div>
+    </section>
+
+    <!-- 11: approaches to reduce size -->
+    <section class="content">
+      <h2>Reducing the Size</h2>
+      <div class="body">
+        <div class="approaches">
+          <div class="approach">
+            <h3>Fewer Gaussians and values</h3>
+            <ul>
+              <li><b>Pruning</b>: remove Gaussians that contribute little (importance scores, learned masks)</li>
+              <li><b>Compact color</b>: lower spherical-harmonic degree</li>
+            </ul>
+          </div>
+          <div class="approach">
+            <h3>Fewer bits per value</h3>
+            <ul>
+              <li><b>Quantization</b>: scalar, or vector quantization with codebooks</li>
+              <li><b>Entropy coding</b>: arithmetic coding with context models</li>
+            </ul>
+          </div>
+          <div class="approach">
+            <h3>Shared structure</h3>
+            <ul>
+              <li><b>Anchor-based models</b>: a small network generates the Gaussians of a neighborhood</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 12: title, Structure-Aware highlighted -->
+    <section class="title-slide" data-background-color="#0e1626" data-background-image="assets/title-splats.svg" data-background-size="cover">
+      <h1>Towards&nbsp;<span class="nowrap hl">Structure-Aware</span>&nbsp;and Efficient 3D Gaussian Representations</h1>
+      <p class="byline"><strong>黃瑋璨</strong><br>新加坡國立大學 計算機系</p>
+    </section>
+
+    <!-- 13: Playroom, Gaussians or centers -->
+    <section id="playroom-slide" data-toc="Playroom: Gaussians vs. centres">
+      <div class="viewer" id="playroom-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Playroom scene; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Playroom</span>
+          <div class="toggle" role="group" aria-label="Rendering">
+            <button type="button" data-mode="gaussians" aria-pressed="true">Gaussians</button>
+            <button type="button" data-mode="centres" aria-pressed="false">Centers only</button>
+          </div>
+          <span data-status>Not loaded</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 14: Truck, Gaussians or centers -->
+    <section id="truck-slide" data-toc="Truck: Gaussians vs. centres">
+      <div class="viewer" id="truck-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Truck scene; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Truck</span>
+          <div class="toggle" role="group" aria-label="Rendering">
+            <button type="button" data-mode="gaussians" aria-pressed="true">Gaussians</button>
+            <button type="button" data-mode="centres" aria-pressed="false">Centers only</button>
+          </div>
+          <span data-status>Not loaded</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 15: what Sketch and Patch Gaussians are (definitions from the Sketch&Patch++ paper) -->
+    <!-- Held for later (placement to be decided):
+         Sketch storage: each cluster is encoded as a compact parametric model.
+         Patch storage: kept as individual Gaussians, then pruned, retrained, and quantized. -->
+    <section class="content">
+      <h2>Sketch and Patch Gaussians</h2>
+      <div class="body">
+        <div class="approaches two">
+          <div class="approach">
+            <h3>Sketch Gaussians</h3>
+            <ul>
+              <li><b>Role</b>: high-frequency, boundary-defining features such as edges and contours, like an artist's first outline</li>
+              <li><b>Shape</b>: coherent clusters that are dense, elongated, and compact along linear or curvilinear structures</li>
+            </ul>
+          </div>
+          <div class="approach">
+            <h3>Patch Gaussians</h3>
+            <ul>
+              <li><b>Role</b>: low-frequency, smooth, broad regions, like brush strokes that add volume and depth</li>
+              <li><b>Shape</b>: scattered, sparse, and spread over large volumes</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 16: Playroom trained with r6, Sketch + Patch / Sketch only / Patch only -->
+    <section id="layers-slide" data-toc="Playroom: Sketch + Patch">
+      <div class="viewer layers-viewer" id="layers-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Playroom, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Playroom</span>
+          <div class="toggle" role="group" aria-label="Layers">
+            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n">2,546,116</span></button>
+            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n">1,876,188</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n">669,928</span></button>
+          </div>
+          <span data-status data-loaded="">Not loaded</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 17: Truck trained with r6, Sketch + Patch / Sketch only / Patch only -->
+    <section id="truck-layers-slide" data-toc="Truck: Sketch + Patch">
+      <div class="viewer layers-viewer" id="truck-layers-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Truck, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Truck</span>
+          <div class="toggle" role="group" aria-label="Layers">
+            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n">2,541,226</span></button>
+            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n">1,328,497</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n">1,212,729</span></button>
+          </div>
+          <span data-status data-loaded="">Not loaded</span>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- 18: title, Efficient and Representations highlighted -->
+    <section class="title-slide" data-background-color="#0e1626" data-background-image="assets/title-splats.svg" data-background-size="cover">
+      <h1>Towards&nbsp;<span class="nowrap">Structure-Aware</span>&nbsp;and <span class="hl">Efficient</span> 3D Gaussian <span class="hl">Representations</span></h1>
+      <p class="byline"><strong>黃瑋璨</strong><br>新加坡國立大學 計算機系</p>
+    </section>
+
+    <!-- 19: Sketch exhibits structure, so predict it; Patch is stored individually -->
+    <section class="content">
+      <h2>Storing Sketch and Patch</h2>
+      <div class="body">
+        <div class="approaches two store">
+          <div class="approach">
+            <h3>Sketch Gaussians</h3>
+            <ul>
+              <li>Exhibit structured patterns</li>
+              <li>Store them more efficiently with a <b>predictive model</b>: we choose polynomial regression</li>
+            </ul>
+          </div>
+          <div class="approach">
+            <h3>Patch Gaussians</h3>
+            <ul>
+              <li>Store them individually</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 20: the predictive model, one polynomial per cluster and attribute -->
+    <section class="content">
+      <h2>The Predictive Model</h2>
+      <div class="body">
+        <div class="model">
+          <div class="formula" role="math" aria-label="a approximately equals f sub c a of mu, where f is a sum over i plus j plus k at most d of beta i j k times x to the i, y to the j, z to the k">
+            <div><i>v</i> &asymp; <i>f</i><sub>c,a</sub>(<i>&mu;</i>)</div>
+            <div class="sub-formula"><i>f</i>(<i>&mu;</i>) = <span class="lim"><span class="op">&Sigma;</span><small>i+j+k &le; d</small></span><i>&beta;</i><sub>ijk</sub>&thinsp;<i>x</i><sup>i</sup>&thinsp;<i>y</i><sup>j</sup>&thinsp;<i>z</i><sup>k</sup></div>
+          </div>
+          <dl>
+            <dt>c</dt><dd>a cluster of Sketch Gaussians</dd>
+            <dt>a</dt><dd>an attribute: <b>scale</b>, <b>rotation</b>, <b>color</b>, or <b>opacity</b></dd>
+            <dt>&mu;</dt><dd>the Gaussian's center (<i>x</i>, <i>y</i>, <i>z</i>)</dd>
+            <dt>f</dt><dd>a polynomial of degree <i>d</i> (we choose d &le; 3, with up to <b>20 coefficients</b>)</dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- 21: the second-largest Playroom cluster (the largest is near-black and almost transparent), original / fitted / error colors -->
+    <section id="cluster-slide" data-toc="Playroom: one cluster, fitted">
+      <div class="viewer" id="cluster-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Second-largest Sketch cluster of Playroom; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Playroom: second-largest cluster</span>
+          <div class="toggle" role="group" aria-label="Color">
+            <button type="button" data-mode="original" aria-pressed="true">Original</button>
+            <button type="button" data-mode="fit" aria-pressed="false">Fit</button>
+            <button type="button" data-mode="error" aria-pressed="false">Error</button>
+          </div>
+          <span class="legend" aria-label="RGB error, 0 to 0.2 or more">0 <i></i> &ge; 0.2</span>
+          <span data-status></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 22: pipeline step 1, cluster the Sketch Gaussians with DBSCAN -->
+    <section class="content">
+      <div class="head"><h2>Clustering the Sketch</h2><div class="roadmap" data-step="1"></div></div>
+      <div class="body pipeline">
+        <p class="lead">DBSCAN with three criteria: Gaussians that are close to each other, have similar orientation, and have similar colors form one cluster.</p>
+        <ul>
+          <li><b>Spatial distance</b> between the centers</li>
+          <li><b>Orientation coherence</b></li>
+          <li><b>Color distance</b></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 23: pipeline step 2, fit the four attributes with polynomials -->
+    <section class="content">
+      <div class="head"><h2>Fitting Each Cluster</h2><div class="roadmap" data-step="2"></div></div>
+      <div class="body pipeline">
+        <ul>
+          <li>Fit each of the four attributes, <b>scale</b>, <b>rotation</b>, <b>color</b>, and <b>opacity</b>, with a polynomial</li>
+          <li>Choose the degree by <b>grid search</b></li>
+          <li>For each degree, fit the coefficients to <b>minimize the MSE</b></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 24: pipeline step 3, recursively split clusters whose fit is poor -->
+    <section class="content">
+      <div class="head"><h2>Splitting Clusters</h2><div class="roadmap" data-step="3"></div></div>
+      <div class="body pipeline">
+        <ul>
+          <li>A cluster whose overall MSE is above a threshold is <b>split into 2&ndash;4 clusters</b>, depending on the MSE</li>
+          <li>Split by <b>k-means</b> on a spatial-residual feature, recursively</li>
+          <li><b>Stop</b> when a cluster becomes too small, or at the maximum recursion depth</li>
+          <li><b>Outliers</b> are removed from the cluster and become Patch Gaussians</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 25: pipeline step 4, recover from fitting errors -->
+    <section class="content">
+      <div class="head"><h2>Recovering</h2><div class="roadmap" data-step="4"></div></div>
+      <div class="body pipeline">
+        <ul>
+          <li>The errors due to fitting are coded as <b>residuals</b>, using a <b>codebook</b></li>
+          <li>Sketches are therefore stored in a <b>lossy</b> manner</li>
+          <li>We <b>retrain</b> the Sketch and Patch Gaussians; the polynomials are <b>fine-tuned first, then frozen</b></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 26: Sketch Gaussian attributes (from slide 5). Residual: r6 stores one index per Sketch Gaussian into a single
+         16,384-entry float16 codebook shared by every cluster in the scene (retrain.residual_codebook 16384;
+         sketch_codec.pack_codebook_residuals). Each codeword corrects log(Sigma) (6), opacity (1), and DC color (3). -->
+    <section class="content">
+      <h2>Sketch Gaussian Attributes</h2>
+      <div class="body">
+      <table class="attrs sketch">
+        <colgroup><col style="width: 74%"><col style="width: 26%"></colgroup>
+        <thead><tr><th>Attributes</th><th>Number of Values</th></tr></thead>
+        <tbody>
+          <tr><td>Position of the center in x, y, z</td><td class="n">3</td></tr>
+          <tr><td>Cluster id</td><td class="n">1 (24 bits)</td></tr>
+          <tr><td>Residual vector of scale, rotation, opacity, and color: an index into one codebook of 16,384 vectors, <b class="all">shared by all clusters</b></td><td class="n">1 index (14 bits)</td></tr>
+          <tr class="group"><td colspan="2">Shared by all Gaussians in a cluster</td></tr>
+          <tr class="shared"><td><i>f</i><sub>color</sub></td><td class="n">up to 20/<i>N</i><sub>c</sub></td></tr>
+          <tr class="shared"><td><i>f</i><sub>scale</sub></td><td class="n">up to 20/<i>N</i><sub>c</sub></td></tr>
+          <tr class="shared"><td><i>f</i><sub>rotation</sub></td><td class="n">up to 20/<i>N</i><sub>c</sub></td></tr>
+          <tr class="shared"><td><i>f</i><sub>opacity</sub></td><td class="n">up to 20/<i>N</i><sub>c</sub></td></tr>
+        </tbody>
+      </table>
+      <p class="table-note"><i>N</i><sub>c</sub> is the number of Gaussians in the same cluster.</p>
+      </div>
+    </section>
+
+    <!-- 27: back-of-the-envelope bytes for 1,000 Gaussians, normal vs one Sketch cluster of 1,000.
+         Normal: the 59 values of slide 5 with L = 3, float32. Sketch: per-Gaussian values float32, residual index 14 bits,
+         polynomial coefficients float16 (as the codec stores them), 11 outputs (color 3, scale 3, rotation 4, opacity 1). -->
+    <section class="content calc-slide">
+      <h2>Back of the Envelope</h2>
+      <div class="body">
+        <div class="calc">
+          <div>
+            <h3>Stored normally</h3>
+            <div class="rows">
+              <span>Per Gaussian</span><span class="op">59 values &times; 4 B</span><span class="b">236 B</span>
+              <span class="total">1,000 Gaussians</span><span class="op total">&times; 1,000</span><span class="b total">236,000 B</span>
+            </div>
+          </div>
+          <div>
+            <h3>In one Sketch cluster of 1,000</h3>
+            <div class="rows">
+              <span class="sub">Per Gaussian</span>
+              <span>Position</span><span class="op">3 &times; 4 B</span><span class="b">12 B</span>
+              <span>Cluster id</span><span class="op">24 bits</span><span class="b">3 B</span>
+              <span>Residual index</span><span class="op">14 bits</span><span class="b">1.75 B</span>
+              <span>1,000 Gaussians</span><span class="op">16.75 B &times; 1,000</span><span class="b">16,750 B</span>
+              <span class="sub">Shared by the cluster</span>
+              <span><i>f</i><sub>color</sub>, <i>f</i><sub>scale</sub>, <i>f</i><sub>rotation</sub>, <i>f</i><sub>opacity</sub></span><span class="op">11 outputs &times; 20 &times; 2 B</span><span class="b">440 B</span>
+              <span class="total">Total</span><span class="op total"></span><span class="b total">17,190 B</span>
+            </div>
+          </div>
+          <p class="verdict">236,000 B vs 17,190 B: about <em>14&times; smaller</em></p>
+        </div>
+        <p class="calc-note">Normal: the 59 values of a degree-3 Gaussian, 4 bytes each. Sketch: position at 4 bytes per value; cluster id at 24 bits, as the code stores it; polynomial coefficients at 2 bytes (float16), up to 20 per output, with 3 color, 3 scale, 4 rotation, and 1 opacity outputs.
+          Not counted: the residual codebook, 16,384 vectors &times; 10 values &times; 2 B = 327,680 B, stored once for the whole scene and shared by all clusters (about 0.17 B per Sketch Gaussian in Playroom). No entropy coding.</p>
+      </div>
+    </section>
+
+    <!-- 28: how the Sketch stream is coded (spp/sketch_codec.py). Draco: quantization_bits from position_bits()
+         (fewest bits whose grid step is at most 0.75 x the median Sketch longest axis): Playroom 10, Truck 13;
+         compression_level 10, so Draco uses its k-d tree point-cloud coder; cluster id is a lossless 3 x 8-bit attribute.
+         Models: float16 coefficients, zlib level 9. Residuals: float16 codebook + uint16 index planes, LZMA preset 9 extreme. -->
+    <section class="content draco-slide">
+      <h2>Compressing the Sketch</h2>
+      <div class="body">
+        <div class="draco">
+          <ul>
+            <li><b>Position</b> and <b>cluster id</b>: Draco, with <b>10-bit</b> quantization <span class="aside">(Playroom; Truck uses 13)</span></li>
+            <li><b>Polynomial coefficients</b>: zlib</li>
+            <li><b>Residuals</b>: LZMA</li>
+          </ul>
+          <figure>
+            <figcaption>How Draco codes a point cloud</figcaption>
+            <svg viewBox="0 0 560 420" role="img" aria-label="Draco in three steps: quantize positions to a grid, split the box with a k-d tree and code the point counts, then entropy-code the counts">
+              <!-- 1: quantize -->
+              <g transform="translate(0 0)">
+                <rect class="box" x="10" y="12" width="104" height="104"/>
+                <path class="grid" d="M23 12V116M36 12V116M49 12V116M62 12V116M75 12V116M88 12V116M101 12V116M10 25H114M10 38H114M10 51H114M10 64H114M10 77H114M10 90H114M10 103H114"/>
+                <circle class="pt" cx="36" cy="38" r="4.5"/><circle class="pt" cx="49" cy="38" r="4.5"/><circle class="pt" cx="49" cy="51" r="4.5"/>
+                <circle class="pt" cx="88" cy="77" r="4.5"/><circle class="pt" cx="101" cy="77" r="4.5"/><circle class="pt" cx="88" cy="90" r="4.5"/><circle class="pt" cx="23" cy="103" r="4.5"/>
+                <text class="step" x="140" y="40">1  Quantize</text>
+                <text class="cap" x="140" y="66">Snap each coordinate to a grid over the</text>
+                <text class="cap" x="140" y="88">bounding box: 10 bits = 1,024 steps per axis</text>
+              </g>
+              <!-- 2: k-d tree -->
+              <g transform="translate(0 142)">
+                <rect class="box" x="10" y="12" width="104" height="104"/>
+                <path class="split" d="M62 12V116"/>
+                <path class="split2" d="M10 64H62M62 64H114"/>
+                <circle class="pt" cx="36" cy="38" r="4.5"/><circle class="pt" cx="49" cy="38" r="4.5"/><circle class="pt" cx="49" cy="51" r="4.5"/>
+                <circle class="pt" cx="88" cy="77" r="4.5"/><circle class="pt" cx="101" cy="77" r="4.5"/><circle class="pt" cx="88" cy="90" r="4.5"/><circle class="pt" cx="23" cy="103" r="4.5"/>
+                <text class="n" x="22" y="30">3</text><text class="n" x="36" y="114">1</text><text class="n" x="88" y="34">0</text><text class="n" x="88" y="110">3</text>
+                <text class="step" x="140" y="40">2  Split with a k-d tree</text>
+                <text class="cap" x="140" y="66">Halve the box until each cell is one grid step;</text>
+                <text class="cap" x="140" y="88">the counts at every level pin down each point</text>
+              </g>
+              <!-- 3: entropy code -->
+              <g transform="translate(0 284)">
+                <g class="bits"><rect x="10" y="40" width="26" height="40"/><rect x="36" y="40" width="26" height="40"/><rect x="62" y="40" width="26" height="40"/><rect x="88" y="40" width="26" height="40"/></g>
+                <text class="bit" x="23" y="66">7</text><text class="bit" x="49" y="66">4</text><text class="bit" x="75" y="66">3</text><text class="bit" x="101" y="66">0</text>
+                <text class="step" x="140" y="40">3  Entropy-code the counts</text>
+                <text class="cap" x="140" y="66">Near points share most splits, so each costs a</text>
+                <text class="cap" x="140" y="88">few bits; the cluster id rides along losslessly</text>
+              </g>
+            </svg>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- 29: Patch Gaussians tolerate errors; 16-bit floats. -->
+    <section class="content">
+      <h2>Patch Gaussians</h2>
+      <div class="body">
+      <ul>
+        <li>Patches cover smooth, broad areas, so they are <b>more tolerant of errors</b></li>
+        <li>For example, we can store them with <b>16-bit floats</b></li>
+      </ul>
+      </div>
+    </section>
+
+    <!-- 30: how the Patch stream is coded (spp/patch_codec.py, patch_format reduced3dgs_lzma). Values are those of the
+         reduced-3DGS quantised PLY (Papantonakis et al. 2024): float16 positions; 256-entry float16 codebooks (colour shared
+         over RGB, opacity, scale shared over axes, quaternion real and imaginary parts) with 8-bit indices. Gaussians sorted
+         along a 30-bit Morton (Z-order) curve, one plane per attribute (positions as byte planes), body LZMA preset 9 extreme.
+         Escapes (quantize.escape_outliers: true, limits ESCAPE_LIMITS in patch_codec.py) store exact float16 colour, opacity, scale,
+         rotation; counts from the r6-16 run logs. Playroom r1b-16: 12.9 B/Gaussian. -->
+    <section class="content draco-slide patch-codec-slide">
+      <h2>Compressing the Patch</h2>
+      <div class="body">
+        <div class="draco">
+          <div class="patch-left">
+          <ul>
+            <li><b>Position</b>: 16-bit floats</li>
+            <li><b>Color</b>, <b>opacity</b>, <b>scale</b>, <b>rotation</b>: 8-bit indices into five 256-entry codebooks
+              <table class="cb">
+                <thead><tr><th>Codebook</th><th>Indices per Gaussian</th></tr></thead>
+                <tbody>
+                  <tr><td>Color, shared by R, G, B</td><td>3</td></tr>
+                  <tr><td>Opacity</td><td>1</td></tr>
+                  <tr><td>Scale, shared by x, y, z</td><td>3</td></tr>
+                  <tr><td>Rotation, real part</td><td>1</td></tr>
+                  <tr><td>Rotation, imaginary parts</td><td>3</td></tr>
+                  <tr class="tot"><td>Total</td><td>11 B</td></tr>
+                </tbody>
+              </table>
+            </li>
+            <li><b>Escapes</b>: badly fitted Gaussians store their 11 values as 16-bit floats <span class="aside">(0.4%)</span></li>
+            <li>Sorted in <b>Z-order</b>, one plane per attribute, then <b>LZMA</b></li>
+          </ul>
+          </div>
+          <figure>
+            <figcaption>How the Patch stream is built</figcaption>
+            <svg viewBox="0 0 560 420" role="img" aria-label="Patch coding in three steps: replace each attribute value with a codebook index, sort the Gaussians along a Z-order curve, then store one plane per attribute and compress with LZMA">
+              <!-- 1: codebook -->
+              <g>
+                <rect class="chip" x="10" y="52" width="40" height="24"/><text class="chipt" x="30" y="69">0.14</text>
+                <path class="arrow" d="M50 64L65 58M58 56L65 58L60 63"/>
+                <g class="book"><rect x="66" y="12" width="38" height="13"/><rect x="66" y="25" width="38" height="13"/><rect x="66" y="38" width="38" height="13"/><rect x="66" y="51" width="38" height="13" class="hit"/><rect x="66" y="64" width="38" height="13"/><rect x="66" y="77" width="38" height="13"/><rect x="66" y="90" width="38" height="13"/><rect x="66" y="103" width="38" height="13"/></g><text class="n" x="122" y="63">42</text>
+                <text class="step" x="140" y="40">1  Codebooks</text>
+                <text class="cap" x="140" y="66">Each value becomes the index of its nearest</text>
+                <text class="cap" x="140" y="88">of 256 codebook entries: 1 byte</text>
+              </g>
+              <!-- 2: Morton order -->
+              <g transform="translate(0 142)">
+                <rect class="box" x="10" y="12" width="104" height="104"/>
+                <path class="grid" d="M36 12V116M62 12V116M88 12V116M10 38H114M10 64H114M10 90H114"/>
+                <path class="zcurve" d="M23 25 L49 25 L23 51 L49 51 L75 25 L101 25 L75 51 L101 51 L23 77 L49 77 L23 103 L49 103 L75 77 L101 77 L75 103 L101 103"/>
+                <circle class="pt" cx="23" cy="25" r="4.5"/><circle class="pt" cx="49" cy="25" r="4.5"/><circle class="pt" cx="49" cy="51" r="4.5"/>
+                <circle class="pt" cx="101" cy="51" r="4.5"/><circle class="pt" cx="23" cy="103" r="4.5"/><circle class="pt" cx="75" cy="77" r="4.5"/><circle class="pt" cx="101" cy="103" r="4.5"/>
+                <text class="step" x="140" y="40">2  Sort along a Z-order curve</text>
+                <text class="cap" x="140" y="66">Gaussians near in space sit next to each</text>
+                <text class="cap" x="140" y="88">other in the file</text>
+              </g>
+              <!-- 3: planes + LZMA -->
+              <g transform="translate(0 284)">
+                <rect class="pl0" x="10" y="12" width="104" height="18"/><text class="pll" x="15" y="25">position</text><rect class="pl1" x="10" y="33" width="104" height="18"/><text class="pll" x="15" y="46">color</text><rect class="pl2" x="10" y="54" width="104" height="18"/><text class="pll" x="15" y="67">opacity</text><rect class="pl3" x="10" y="75" width="104" height="18"/><text class="pll" x="15" y="88">scale</text><rect class="pl4" x="10" y="96" width="104" height="18"/><text class="pll" x="15" y="109">rotation</text>
+                <text class="step" x="140" y="40">3  One plane per attribute, then LZMA</text>
+                <text class="cap" x="140" y="66">Similar values line up, so LZMA finds</text>
+                <text class="cap" x="140" y="88">long repeats</text>
+              </g>
+            </svg>
+            <p class="calc-note">Escape: a codebook value off by more than 20% in scale, 0.05 in opacity or color, or 10&deg; in rotation. Playroom: 2,683 of 669,928 Patches; Truck: 5,402 of 1,212,729.</p>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- 31: Left r1b-16 (no Sketch&Patch, every Gaussian fp16), right r6-16 (Sketch&Patch, Patch fp16).
+         Renders and metrics: fp16-continue cohort 20261123-075643_fp16_continue_94f1b7e,
+         re-rendered by slide-renders/20261123-144419_fp16_compare_c2d39e9. -->
+    <section class="content patch-slide" id="patch-slide">
+      <h2>All Gaussians vs. Patches in 16-bit</h2>
+      <div class="compare-wrap" id="fp16-compare">
+        <div class="stage"><div class="compare" data-prevent-swipe role="group" aria-label="Image comparison; drag to move the divider">
+          <img class="left" alt="">
+          <img class="right" alt="">
+          <div class="divider"></div>
+          <div class="knob"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+          <div class="tag l"><b>All Gaussians, 16-bit Positions</b><span data-l></span></div>
+          <div class="tag r"><b>Sketch &amp; Patch, 16-bit Positions</b><span data-r></span></div>
+          <div class="missing" hidden>Images not found in assets/fp16/</div>
+        </div></div>
+        <div class="compare-bar">
+          <div class="toggle" role="group" aria-label="Scene" data-scenes>
+            <button type="button" data-scene="playroom" aria-pressed="true">Playroom</button>
+            <button type="button" data-scene="truck" aria-pressed="false">Truck</button>
+          </div>
+          <div class="toggle" role="group" aria-label="View" data-views></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 32: same views, left r6 (Patch positions float32), right r6-16 (Patch positions float16, 30K more iterations).
+         r6 = playroom job 1178933, truck job 1180003; r6 images re-rendered from their scene.spp by
+         slide-renders/20261124-075824_r6_views (job 1189383, reproduces recorded per-view PSNR exactly). -->
+    <section class="content patch-slide" id="patch16-slide">
+      <h2>Sketch & Patch, 32-bit vs. 16-bit Positions</h2>
+      <div class="compare-wrap" id="r6-compare">
+        <div class="stage"><div class="compare" data-prevent-swipe role="group" aria-label="Image comparison; drag to move the divider">
+          <img class="left" alt="">
+          <img class="right" alt="">
+          <div class="divider"></div>
+          <div class="knob"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+          <div class="tag l"><b>Sketch &amp; Patch, 32-bit Patch Positions</b><span data-l></span></div>
+          <div class="tag r"><b>Sketch &amp; Patch, 16-bit Patch Positions</b><span data-r></span></div>
+          <div class="missing" hidden>Images not found in assets/fp16/</div>
+        </div></div>
+        <div class="compare-bar">
+          <div class="toggle" role="group" aria-label="Scene" data-scenes>
+            <button type="button" data-scene="playroom" aria-pressed="true">Playroom</button>
+            <button type="button" data-scene="truck" aria-pressed="false">Truck</button>
+          </div>
+          <div class="toggle" role="group" aria-label="View" data-views></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 33: PSNR vs size (log) for six scenes (Bonsai on slide 34), one line per scene through the rows in table order.
+         Data: sketch-patch-tutorial/reproduction/upstream/SUMMARY-TABLE.md (compiled 2026-11-24), all rows except
+         "r6-16 Patch only". PSNR = Quantized PSNR on the test views; Size in MB (10^6 B).
+         First point (original 3DGS) re-sized at 59 floats = 236 B per Gaussian (no normals), as on slide 10; the table lists 248 B.
+         SOG markers: our run, SOG 5f2b360 jxl_quant applied post hoc to each r1b SH0 model (one PLAS sort, no smoothness
+         training), sketch-patch-tutorial/experiments/sog-eval/20261124-134735_sog_eval_23070dd (job 1190747, code 23070dd):
+         PSNR = Quantized PSNR on the test views through our pipeline (its input check reproduces r1b's recorded PSNR within 1e-5 dB);
+         size = total of SOG's output files (jxl + config + info csv), 10^6 B. Replaced the published SOG w/o SH points 2026-11-26.
+         HAC++ markers: our own runs of official HAC++ 46e3c4f, /mnt/scratch/o/ooiwt/projects/hac-plus/experiments/hacpp-seven-scenes-sm90-r1
+         (results-summary.md, jobs 1196112-1196126, seed 0, 30k iterations): low = lambda 0.004, high = 0.0005 (Mip-NeRF360) / 0.001
+         (T&T, DB). PSNR = HAC++'s own evaluation (results.json); size = sum of files under model/bitstreams (10^6 B). -->
+    <!-- 33a-c: the same chart in three builds. 33a: original 3DGS (SH3), base color only (SH0), SH0 with 16-bit positions.
+         33b: adds Sketch & Patch (~20%, 50%, max Sketch, max Sketch 16-bit). 33c (id rd-slide): adds SOG and HAC++. -->
+    <section class="content rd-slide" id="rd-slide-1">
+      <h2>Quality vs. Size</h2>
+      <div class="body">
+        <div class="rd" id="rd-chart-1">
+          <div class="rd-legend" role="group" aria-label="Scenes"></div>
+          <div class="rd-plot">
+            <svg viewBox="0 0 1100 440" role="img" aria-label="PSNR against size on a log scale, one line per scene: original 3DGS, base color only, and base color only with 16-bit positions"></svg>
+            <div class="rd-tip" hidden></div>
+          </div>
+          <details class="rd-table"><summary>Table</summary><table></table></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="content rd-slide" id="rd-slide-2">
+      <h2>Quality vs. Size</h2>
+      <div class="body">
+        <div class="rd" id="rd-chart-2">
+          <div class="rd-legend" role="group" aria-label="Scenes"></div>
+          <div class="rd-plot">
+            <svg viewBox="0 0 1100 440" role="img" aria-label="PSNR against size on a log scale, one line per scene, from the original 3DGS model down to Sketch &amp; Patch with max Sketch and 16-bit positions"></svg>
+            <div class="rd-tip" hidden></div>
+          </div>
+          <details class="rd-table"><summary>Table</summary><table></table></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="content rd-slide" id="rd-slide">
+      <h2>Quality vs. Size</h2>
+      <div class="body">
+        <div class="rd" id="rd-chart">
+          <div class="rd-legend" role="group" aria-label="Scenes"></div>
+          <div class="rd-plot">
+            <svg viewBox="0 0 1100 440" role="img" aria-label="PSNR against size on a log scale, one line per scene, from the original 3DGS model down to Sketch &amp; Patch with max Sketch and 16-bit positions"></svg>
+            <div class="rd-tip" hidden></div>
+          </div>
+          <details class="rd-table"><summary>Table</summary><table></table></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 34: Bonsai alone, same axes and data source as slide 33. -->
+    <section class="content rd-slide" id="rd-bonsai-slide">
+      <h2>Quality vs. Size: Bonsai</h2>
+      <p class="venue">Some scenes do not work well with Sketch &amp; Patch separation.</p>
+      <div class="body">
+        <div class="rd" id="rd-chart-bonsai">
+          <div class="rd-legend" role="group" aria-label="Scenes"></div>
+          <div class="rd-plot">
+            <svg viewBox="0 0 1100 440" role="img" aria-label="PSNR against size on a log scale for Bonsai, from the original 3DGS model down to Sketch &amp; Patch with max Sketch and 16-bit positions, with SOG and HAC++ points"></svg>
+            <div class="rd-tip" hidden></div>
+          </div>
+          <details class="rd-table"><summary>Table</summary><table></table></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 35: decoding time, bitstream to Gaussians (no rendering), grouped by dataset. Dataset bar = mean of our scenes in it.
+         S&P++ and SOG are both timed on the same CPU, 8 cores of a Xeon E5-2620 v3 (xcnc4), to be fair to SOG (user, 2026-11-26).
+         S&P++ = degree-3 r6 streams (r6-d3), spp.decode.decode_bitstream (optimization-checkouts/5141837), best of 3 after a warm-up
+         (tools/r6d3-decode-time.py, job 1202320): bicycle 13.11, garden 12.16, bonsai 2.72, train 2.01, truck 5.14 s
+         (streams: scene-ablation/*_d3_r6_rerun_7504e93, train *_d3_ada4f5c). Playroom and Dr Johnson r6-d3 were still training,
+         so Deep Blending uses the degree-10 r6 streams timed the same way on xcnc4 (tools/r6-decode-time.py, job 1202312, cancelled
+         after its r6 rows): playroom 7.65, drjohnson 11.02 s. On the same scenes r6-d3 decodes 25-35% faster than r6.
+         Replace the Deep Blending bar once db-ablation/20261126-062217_db_ablation_playroom_d3_7504e93 and
+         20261126-062225_db_ablation_drjohnson_d3_7504e93 finish.
+         Previous bar: r6-16 streams, decoder 24f7f07, median of 3 on xgpi12 (AMD EPYC 9334), job 1195854: bicycle 10.79,
+         garden 11.14, bonsai 2.08, train 1.57, truck 3.68, playroom 5.10, drjohnson 6.60 s.
+         SOG: no published decoding time (paper, README, HAC++, compression survey checked 2026-11-24). Bar = SOG jxl_quant applied
+         post hoc to r1b's SH0 models (sog-eval 20261124-134735_sog_eval_23070dd), decoded with our numpy decoder spp/sog_patch.decode
+         (code 02dc2be, imagecodecs 2024.9.22), median of 3 after a warm-up on xcnc4, 8 cores (tools/r1b-sog-decode-time.py,
+         job 1196086): bicycle 5.29, garden 5.02, bonsai 1.01, train 0.83, truck 2.09, playroom 2.08, drjohnson 2.79 s;
+         JPEG XL is 84-87% of it. (The same script on xgpi12, job 1196255, was 1.8x faster; that was the previous bar.)
+         HAC++ = our runs (hac-plus hacpp-seven-scenes-sm90-r1, official 46e3c4f, the same runs as the triangles on slides 33-34):
+         conduct_decoding on each run's bitstreams, HAC++'s own DecTime, median of 3 after a warm-up, H100 NVL MIG 3g.47gb on xgpi12,
+         8 cores (slide-renders/20261126-012746_hacpp_decode_timing, job 1200627; first attempt 1200610 failed at import).
+         low / high: train 10.94 / 15.29, truck 14.82 / 23.83, playroom 5.59 / 9.09, drjohnson 7.97 / 12.38, bonsai 15.00 / 27.91,
+         garden 29.68 / 54.13, bicycle 36.58 / 72.14 s; within 7% of the DecTime logged in training.
+         Previously the published arXiv 2501.12255 v4 Table IX averages: T&T 9.58 / 14.2, DB 4.92 / 7.86, Mip-NeRF360 (9 scenes) 15.77 / 30.86 s. -->
+    <section class="content dec-slide" id="dec-slide">
+      <h2>Decoding Time</h2>
+      <div class="body">
+        <div class="dec" id="dec-chart">
+          <div class="dec-legend"></div>
+          <div class="dec-plot">
+            <svg viewBox="0 0 1100 380" role="img" aria-label="Decoding time in seconds for S&amp;P++, HAC++ at two rates and SOG, on Tanks and Temples, Deep Blending and Mip-NeRF360"></svg>
+            <div class="rd-tip" hidden></div>
+          </div>
+          <p class="calc-note">Time to decode the bitstream into Gaussians, without rendering. Mean of our scenes per dataset. S&amp;P++ and SOG run on the same CPU (8 cores of a Xeon E5-2620 v3). S&amp;P++: our degree-3 streams, Python decoder, best of 3 runs (Deep Blending: degree-10 streams until its degree-3 runs finish). SOG: no published time; we applied SOG to Patch-only models and timed our Python decoder for it. HAC++: the official code, timed on an H100 slice, decoding to anchors (Gaussians are then made from the anchors at render time).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- hidden (placeholder): left r6-16 (all Patches), right r6-16-f4 (Patch pruned uniformly to 1/4).
+         Runs: fp16-factor cohort 20261123-134624_fp16_factor_c2d39e9; renders and metrics pending. -->
+    <!-- These two placeholders are skipped for now (data-visibility="hidden"); delete the attribute to bring them back. -->
+    <section class="content patch-slide" id="f4-slide" data-visibility="hidden">
+      <h2>Sketch &amp; Patch, 100% vs. 25% Patches</h2>
+      <div class="compare-wrap" id="f4-compare">
+        <div class="stage"><div class="compare" data-prevent-swipe role="group" aria-label="Image comparison; drag to move the divider">
+          <img class="left" alt="">
+          <img class="right" alt="">
+          <div class="divider"></div>
+          <div class="knob"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+          <div class="tag l"><b>Sketch &amp; Patch, 100% Patches</b><span data-l></span></div>
+          <div class="tag r"><b>Sketch &amp; Patch, 25% Patches</b><span data-r></span></div>
+          <div class="missing" hidden>Placeholder: renders pending</div>
+        </div></div>
+        <div class="compare-bar">
+          <div class="toggle" role="group" aria-label="Scene" data-scenes>
+            <button type="button" data-scene="playroom" aria-pressed="true">Playroom</button>
+            <button type="button" data-scene="truck" aria-pressed="false">Truck</button>
+          </div>
+          <div class="toggle" role="group" aria-label="View" data-views></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- hidden (placeholder): left r6-16 (all Patches), right r6-16-f16 (Patch pruned uniformly to 1/16).
+         Runs: fp16-factor cohort 20261123-134624_fp16_factor_c2d39e9; renders and metrics pending. -->
+    <section class="content patch-slide" id="f16-slide" data-visibility="hidden">
+      <h2>Sketch &amp; Patch, 100% vs. 6.25% Patches</h2>
+      <div class="compare-wrap" id="f16-compare">
+        <div class="stage"><div class="compare" data-prevent-swipe role="group" aria-label="Image comparison; drag to move the divider">
+          <img class="left" alt="">
+          <img class="right" alt="">
+          <div class="divider"></div>
+          <div class="knob"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+          <div class="tag l"><b>Sketch &amp; Patch, 100% Patches</b><span data-l></span></div>
+          <div class="tag r"><b>Sketch &amp; Patch, 6.25% Patches</b><span data-r></span></div>
+          <div class="missing" hidden>Placeholder: renders pending</div>
+        </div></div>
+        <div class="compare-bar">
+          <div class="toggle" role="group" aria-label="Scene" data-scenes>
+            <button type="button" data-scene="playroom" aria-pressed="true">Playroom</button>
+            <button type="button" data-scene="truck" aria-pressed="false">Truck</button>
+          </div>
+          <div class="toggle" role="group" aria-label="View" data-views></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 35: the money shot, Playroom r6-16 (f1, all Patches); Avg. PSNR = result.json psnr_quantized (29.661): Sketch + Patch / Sketch only / Patch only, with stored sizes.
+         Model and sizes: decoded from the run's scene.spp once fp16-factor job 1185650 finishes. -->
+    <section id="money-slide" data-toc="Playroom: size and PSNR by layer">
+      <div class="viewer layers-viewer" id="money-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Playroom with all Patches, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Playroom</span>
+          <div class="toggle" role="group" aria-label="Layers">
+            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n" data-size="both">— MB</span> <span class="n psnr">· 29.66 dB</span></button>
+            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n" data-size="sketch">— MB</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n" data-size="patch">— MB</span> <span class="n psnr">· 28.40 dB</span></button>
+          </div>
+          <span data-status data-loaded="avg. PSNR" title="Average PSNR on the test views after quantization. Sketch + Patch: from each training run. Patch only: from our Patch-only evaluation.">Not loaded</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 36: the money shot, Truck r6-16 (f1, all Patches); as slide 35. Avg. PSNR = result.json psnr_quantized (24.547). -->
+    <section id="truck-money-slide" data-toc="Truck: size and PSNR by layer">
+      <div class="viewer layers-viewer" id="truck-money-viewer">
+        <canvas data-prevent-swipe role="img" aria-label="Truck with all Patches, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+        <div class="viewer-bar">
+          <span class="scene-name">Truck</span>
+          <div class="toggle" role="group" aria-label="Layers">
+            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n" data-size="both">— MB</span> <span class="n psnr">· 24.55 dB</span></button>
+            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n" data-size="sketch">— MB</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n" data-size="patch">— MB</span> <span class="n psnr">· 23.02 dB</span></button>
+          </div>
+          <span data-status data-loaded="avg. PSNR" title="Average PSNR on the test views after quantization. Sketch + Patch: from each training run. Patch only: from our Patch-only evaluation.">Not loaded</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 37: how Global Significance is computed (the order of slides 38-40). As computed in progressive.py /
+         progressive_sp.py: per-pixel blending weight alpha*T read off the rasterizer (d image / d colour), summed over the
+         196 training views, times (V / V_ref)^0.1 with V = product of the three scales and V_ref the volume at index 0.9 N of the
+         descending sort (LightGaussian prune.py calculate_v_imp_score). Playroom r1b: 799,421 of 2,546,116 score 0. -->
+    <section class="content draco-slide gs-slide" id="gs-slide">
+      <h2>Global Significance</h2>
+      <div class="body">
+        <div class="draco">
+          <div>
+          <ul>
+            <li>Render every <b>training view</b> <span class="aside">(196 for Playroom)</span></li>
+            <li>At each pixel, a Gaussian adds its <b>blending weight</b> &alpha;&middot;T: its opacity there, times the light still left in front of it</li>
+            <li><b>Sum</b> over every pixel of every view</li>
+            <li>Scale by <b>(V / V<sub>ref</sub>)<sup>0.1</sup></b>: a gentle boost for large Gaussians <span class="aside">(V<sub>ref</sub>: 10th-percentile volume)</span></li>
+            <li><b>Sort</b> high to low. Never seen &rarr; 0 <span class="aside">(31% of Playroom)</span></li>
+          </ul>
+          <p class="gs-formula">GS<sub>j</sub> = <span class="sum">&Sigma;</span><sub>views</sub> <span class="sum">&Sigma;</span><sub>pixels</sub> &alpha;<sub>j</sub>T<sub>j</sub> &times; (V<sub>j</sub> / V<sub>ref</sub>)<sup>0.1</sup></p>
+          </div>
+          <figure>
+            <figcaption>One pixel, three Gaussians along its ray</figcaption>
+            <svg viewBox="0 50 560 280" role="img" aria-label="A camera ray passes through three Gaussians. Front to back, opacities 0.6, 0.5 and 0.8 with transmittance 1.0, 0.4 and 0.2 give blending weights 0.60, 0.20 and 0.16">
+              <defs><marker id="gs-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="gs-headp"/></marker></defs>
+              <!-- camera and image plane -->
+              <path class="gs-cam" d="M14 118 h34 v34 h-34 z M48 128 l18 -10 v34 l-18 -10"/>
+              <line class="gs-plane" x1="96" y1="70" x2="96" y2="200"/>
+              <rect class="gs-pixel" x="90" y="128" width="12" height="14"/>
+              <text class="gs-small" x="96" y="62" text-anchor="middle">pixel</text>
+              <line class="gs-ray" x1="66" y1="135" x2="545" y2="135" marker-end="url(#gs-head)"/>
+              <!-- three Gaussians -->
+              <ellipse class="gs-g g1" cx="200" cy="135" rx="34" ry="52" transform="rotate(-12 200 135)"/>
+              <ellipse class="gs-g g2" cx="320" cy="135" rx="40" ry="38"/>
+              <ellipse class="gs-g g3" cx="440" cy="135" rx="30" ry="58" transform="rotate(15 440 135)"/>
+              <text class="gs-name" x="200" y="214">G<tspan dy="4" font-size="12">1</tspan></text>
+              <text class="gs-name" x="320" y="214">G<tspan dy="4" font-size="12">2</tspan></text>
+              <text class="gs-name" x="440" y="214">G<tspan dy="4" font-size="12">3</tspan></text>
+              <!-- table under each -->
+              <g class="gs-tab">
+                <text x="128" y="248" text-anchor="end">&#945;</text>
+                <text x="128" y="276" text-anchor="end">T</text>
+                <text x="128" y="308" text-anchor="end" class="gs-w">&#945;&#183;T</text>
+                <text x="200" y="248">0.6</text><text x="320" y="248">0.5</text><text x="440" y="248">0.8</text>
+                <text x="200" y="276">1.0</text><text x="320" y="276">0.4</text><text x="440" y="276">0.2</text>
+                <text x="200" y="308" class="gs-w">0.60</text><text x="320" y="308" class="gs-w">0.20</text><text x="440" y="308" class="gs-w">0.16</text>
+              </g>
+              <line class="gs-rule" x1="140" y1="288" x2="480" y2="288"/>
+              <text class="gs-small" x="478" y="276">&#8592; T &times; (1 &minus; &#945;)</text>
+            </svg>
+          </figure>
+        </div>
+        <p class="calc-note">Global Significance and its volume term: Fan et al., <i>LightGaussian: Unbounded 3D Gaussian Compression with 15&times; Reduction and 200+ FPS</i>, NeurIPS 2024. Per-pixel term as the blending weight &alpha;&middot;T, the importance score of Fang &amp; Wang, <i>Mini-Splatting: Representing Scenes with a Constrained Number of Gaussians</i>, ECCV 2024.</p>
+      </div>
+    </section>
+
+    <!-- 38: progressive decoding. Playroom r1b (SH0 retrain, 2,546,116 Gaussians, 56 B raw each = 142.6 MB, test PSNR 29.889),
+         records sorted by LightGaussian Global Significance (Fan et al., NeurIPS 2024; prune.py calculate_v_imp_score):
+         sum of blending weights alpha*T over all 196 training views' pixels x (volume / volume at index 0.9N of the descending sort)^0.1.
+         Streamed at a constant rate: 142.6 MB over 60 s. PSNR = mean over the 29 test views of the first n Gaussians, measured at 27 prefixes
+         (slide-renders/20261125-072522_progressive_r1b, job 1195380, code = the run's progressive.py; the full prefix reproduces the
+         recorded per-view PSNR within 6e-5 dB). 799,421 Gaussians (31%) hit no training pixel and score 0; they come last. -->
+    <section id="progressive-slide">
+      <div class="prog" id="prog-viewer">
+        <div class="prog-main player paused">
+          <canvas data-prevent-swipe role="img" aria-label="Playroom decoded progressively, most important Gaussians first; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+          <div class="player-bar">
+            <button type="button" class="play" aria-label="Play" data-prevent-swipe>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+            </button>
+            <input class="range seek" type="range" min="0" max="600" step="1" value="0" aria-label="Time" data-prevent-swipe>
+            <span class="prog-status" data-status data-loaded="">Not loaded</span>
+            <output class="time">0.0 s / 60 s</output>
+          </div>
+        </div>
+        <aside class="prog-side">
+          <h2>Progressive Decoding</h2>
+          <p class="prog-order">Most important Gaussians first, ranked by <b>Global Significance</b>.</p>
+          <dl class="prog-stats">
+            <div><dt>Gaussians</dt><dd><span data-n>0</span> <small data-pct>0%</small></dd></div>
+            <div><dt>Test PSNR</dt><dd><span data-psnr>—</span> <small>dB</small></dd></div>
+          </dl>
+          <svg class="prog-chart" viewBox="0 0 400 196" role="img" aria-label="Test PSNR against Gaussians received, rising steeply and flat after about 1.3 million"></svg>
+          <p class="calc-note">Playroom, base color only, uncompressed: 2.55 M Gaussians sent at a constant rate over 60 s. PSNR: mean of 29 test views, measured at 27 points.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 39: progressive decoding, Patch first. Playroom r6-16 (fp16-continue 20261123-075643_fp16_continue_94f1b7e, decoded scene.spp, 29.661 dB):
+         669,928 Patches by Global Significance (computed on r6-16, as slide 39), then 1,876,188 Sketch Gaussians: 1,651 clusters by the
+         sum of their members' significance, members by significance. Same 56 B per Gaussian, same 60 s, so the x axis matches slide 39.
+         PSNR at 28 prefixes incl. the Patch/Sketch boundary (28.397 = patch-only-eval's 28.40); full prefix reproduces the recorded per-view PSNR
+         within 0.002 dB (slide-renders/20261125-074457_progressive_r6_16_patch_first, job 1195430). Orange: slide 39's r1b curve. -->
+    <section id="progressive-sp-slide">
+      <div class="prog" id="prog-sp-viewer">
+        <div class="prog-main player paused">
+          <canvas data-prevent-swipe role="img" aria-label="Playroom Sketch and Patch decoded progressively, all Patches first, then Sketch clusters; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
+          <div class="player-bar">
+            <button type="button" class="play" aria-label="Play" data-prevent-swipe>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+            </button>
+            <input class="range seek" type="range" min="0" max="600" step="1" value="0" aria-label="Time" data-prevent-swipe>
+            <span class="prog-status" data-status data-loaded="">Not loaded</span>
+            <output class="time">0.0 s / 60 s</output>
+          </div>
+        </div>
+        <aside class="prog-side">
+          <h2>Patch, then Sketch</h2>
+          <p class="prog-order">All Patches by <b>Global Significance</b>, then Sketch clusters by total significance.</p>
+          <dl class="prog-stats">
+            <div><dt>Gaussians</dt><dd><span data-n>0</span> <small data-pct>0%</small></dd></div>
+            <div><dt>Test PSNR</dt><dd><span data-psnr>—</span> <small>dB</small></dd></div>
+          </dl>
+          <div class="prog-key"><span><i class="k-done"></i>Patch, then Sketch</span><span><i class="k-compare"></i>One global order (slide 41)</span></div>
+          <svg class="prog-chart" viewBox="0 0 400 196" role="img" aria-label="Test PSNR against Gaussians received for the Patch-first order, overlaid on the global order of slide 41"></svg>
+          <p class="calc-note">Within a cluster, Gaussians by significance. Playroom, Sketch &amp; Patch, max Sketch, 16-bit positions; 2.55 M Gaussians at slide 41's rate. PSNR: 29 test views, 28 points.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 40: the two progressive orders after the same 190,959 Gaussians (7.5%, 4.5 s into the 60 s stream): the measured point with the
+         largest mean PSNR gap (slide 39 r1b global order 24.23 dB, slide 40 r6-16 Patch first 26.41 dB). Views: the two test views with the
+         largest per-view gap (00001 +3.59 dB, 00011 +3.52 dB). Renders: slide-renders/20261125-081459_progressive_compare (job 1195483), which
+         reproduces both recorded means within 0.01 dB; JPEG q95 in assets/fp16/playroom-NN-prog-{r1b,sp}.jpg. -->
+    <section class="content patch-slide" id="prog-compare-slide">
+      <h2>After 4.5 Seconds: 191 k Gaussians</h2>
+      <div class="compare-wrap" id="prog-compare">
+        <div class="stage"><div class="compare" data-prevent-swipe role="group" aria-label="Image comparison; drag to move the divider">
+          <img class="left" alt="">
+          <img class="right" alt="">
+          <div class="divider"></div>
+          <div class="knob"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+          <div class="tag l"><b>One global order (slide 41)</b><span data-l></span></div>
+          <div class="tag r"><b>Patch, then Sketch (slide 42)</b><span data-r></span></div>
+          <div class="missing" hidden>Images not found in assets/fp16/</div>
+        </div></div>
+        <div class="compare-bar">
+          <div class="toggle" role="group" aria-label="View" data-views></div>
+        </div>
+      </div>
+    </section>
+    <!-- 42: conclusion -->
+    <section class="content concl-slide" id="conclusion-slide">
+      <h2>Conclusion</h2>
+      <div class="body">
+      <ul>
+        <li>Not all Gaussians are equal</li>
+        <li>Sketches are outlines; Patches fill in the blanks</li>
+        <li>We classify Gaussians into these two types, and show that telling them apart leads to good compression and progressive streaming</li>
+      </ul>
+      <p class="open-q"><b>Open question:</b> how can this structural information help represent dynamic 3DGS scenes?</p>
+      </div>
+    </section>
+
+    <!-- 43: authors and the paper. Photos: Shi from yuang-ian.github.io, Ooi from the NUS Computing staff page,
+         Gasparini from his HAL CV (cv.hal.science/simone-gasparini); Morin from g-mod.lis-lab.fr (seminar page of 21/09/2023). Fetched 2026-11-26. -->
+    <section class="content authors-slide" id="authors-slide">
+      <h2>Authors</h2>
+      <div class="body">
+        <div class="authors">
+          <figure><img class="ph" src="assets/authors/shi.jpg" alt="Yuang Shi"><figcaption><b>Yuang Shi</b><span>National University of Singapore</span></figcaption></figure>
+          <figure><img class="ph" src="assets/authors/morin.jpg" alt="Géraldine Morin"><figcaption><b>Géraldine Morin</b><span>IRIT, Université de Toulouse</span></figcaption></figure>
+          <figure><img class="ph" src="assets/authors/gasparini.jpg?v=hal" alt="Simone Gasparini"><figcaption><b>Simone Gasparini</b><span>IRIT, Université de Toulouse</span></figcaption></figure>
+          <figure><img class="ph" src="assets/authors/ooi.png" alt="Wei Tsang Ooi"><figcaption><b>Wei Tsang Ooi</b><span>National University of Singapore</span></figcaption></figure>
+        </div>
+        <p class="ref">Y. Shi, G. Morin, S. Gasparini, W. T. Ooi. <i>Sketch&amp;Patch++: Efficient Structure-Aware 3D Gaussian Representation.</i> arXiv:2601.05394, 2026.</p>
+      </div>
+    </section>
+
+    <!-- 44: LapisGS, for researchers. Source: yuang-ian.github.io/lapisgs (read 2026-11-26): 3DV 2025; layered cumulative
+         representation, dynamic opacity optimization, occupancy map; "up to a 2.33X smaller model size" than the multiscale
+         (one model per level) upper bound; basis of LTS (Sun et al., MMSys 2025). 
+         Switchable renders: the four Layered Progressive 3DGS renders (8x, 4x, 2x, 1x = LOD0-3) cropped from the paper's Fig. 1
+         (project page static/images/teaser.png, 8605x6360) to assets/related/lapisgs-lod{0..3}.jpg. Sizes from the same figure:
+         LapisGS 10.08 / 12.5 / 26.0 / 59.9 MB; multiscale 10.08 / 21.83 / 50.85 / 103.8 MB. It is the only scene with absolute
+         sizes in the paper (its tables give normalized sizes). -->
+    <section class="content work-slide" id="lapisgs-slide">
+      <h2>LapisGS: layered progressive 3DGS</h2>
+      <p class="venue">Shi, Gasparini, Morin, Ooi &middot; 3DV 2025</p>
+      <div class="body">
+        <div class="work">
+          <ul>
+            <li><b>Problem.</b> How can Gaussians be represented in layers, so that adding more layers improves quality gracefully?</li>
+            <li><b>Idea.</b> Train the layers in coarse-to-fine order, each adding splats on top of the frozen layers below, while the lower layers may still adapt their <b>opacity</b>.</li>
+            <li><b>Result.</b> Quality close to training one model per level, at up to 2.33&times; smaller size. It is the basis of LTS, a DASH streaming system for dynamic multi-layer 3DGS (MMSys 2025).</li>
+          </ul>
+          <figure class="lod-switch" id="lapis-lod">
+            <div class="lod-view">
+              <img src="assets/related/lapisgs-lod3.jpg" alt="LapisGS render at L3, all four layers, 59.9 MB">
+              <span class="lod-size">L3 &middot; 59.9 MB</span>
+            </div>
+            <div class="lod-side">
+              <table class="lod-table">
+                <thead><tr><th>Level</th><th>Res.</th><th colspan="2">Size</th></tr></thead>
+                <tbody><tr data-lod="0"><td>L0</td><td>1/8</td><td class="bar"><i style="width: 16.8%"></i></td><td>10.08 MB</td></tr><tr data-lod="1"><td>L1</td><td>1/4</td><td class="bar"><i style="width: 20.9%"></i></td><td>12.5 MB</td></tr><tr data-lod="2"><td>L2</td><td>1/2</td><td class="bar"><i style="width: 43.4%"></i></td><td>26.0 MB</td></tr><tr data-lod="3" class="on"><td>L3</td><td>full</td><td class="bar"><i style="width: 100.0%"></i></td><td>59.9 MB</td></tr></tbody>
+              </table>
+              <p class="lod-note">Click a row to switch. One model per level would take 10.08, 21.83, 50.85 and 103.8 MB.</p>
+            </div>
+            <figcaption>Paper, Fig. 1. Sizes are cumulative: a level includes every layer below it.</figcaption>
+          </figure>
+        </div>
+        <p class="ref">Y. Shi, G. Morin, S. Gasparini, W. T. Ooi. <i>LapisGS: Layered Progressive 3D Gaussian Splatting for Adaptive Streaming.</i> 3DV 2025. &nbsp;yuang-ian.github.io/lapisgs</p>
+      </div>
+    </section>
+
+    <!-- 45: LiftGS, for researchers. Source: yuang-ian.github.io/liftgs (read 2026-11-26): MMSys 2027; C1 = P + psi,
+         C2 = P - alpha (.) psi, alpha in R^5, D + 5 parameters per split; transparent splats at L3: LapisGS 65.8%, L3GS 49.7%,
+         LiftGS 24.9%; up to 2.4x less payload and 5.5x less GPU memory than scalable-3DGS baselines; 8-bit + zstd: L3 payload
+         347.36 MB -> 91.75 MB at -0.10 dB. The user called it "LiftingGS"; the project page names it LiftGS.  -->
+    <section class="content work-slide" id="liftgs-slide">
+      <h2>LiftGS: wavelet lifting for 3D Gaussians</h2>
+      <p class="venue">Shi, Gasparini, Morin, Ooi &middot; MMSys 2027</p>
+      <div class="body">
+        <div class="work">
+          <ul>
+            <li><b>Problem.</b> In LapisGS, a layer is frozen once trained. When a finer layer shows that a coarse splat is wrong, training cannot move it, only fade it by lowering its opacity. At the finest level, 65.8% of LapisGS splats are faded to near-transparent, yet still sent and rendered.</li>
+            <li><b>Idea.</b> Refine instead of stacking: each split <b>replaces</b> a parent P with two children, C<sub>1</sub>&nbsp;=&nbsp;P&nbsp;+&nbsp;&psi; and C<sub>2</sub>&nbsp;=&nbsp;P&nbsp;&minus;&nbsp;&alpha;&#8857;&psi;, so the scene becomes a coarse set plus a tree of sparse details.</li>
+            <li><b>Result.</b> Transparent splats drop to 24.9%, with up to 2.4&times; less data sent and 5.5&times; less GPU memory; quality rises smoothly with every byte.</li>
+          </ul>
+          <figure>
+            <svg viewBox="0 0 460 250" role="img" aria-label="A parent Gaussian P splits into two children along one axis: C1 at P plus psi, C2 at P minus alpha times psi; the parent leaves the rendering set">
+              <defs><marker id="lift-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>
+              <ellipse cx="110" cy="125" rx="78" ry="42" transform="rotate(-18 110 125)" fill="oklch(0.55 0.21 263 / 0.16)" stroke="var(--accent)" stroke-width="2" stroke-dasharray="6 5"/>
+              <text x="110" y="130" font-size="18" text-anchor="middle" fill="var(--ink)">P</text>
+              <text x="110" y="200" font-size="13" text-anchor="middle" fill="var(--ink-2)">parent, level &#8467;</text>
+              <path d="M200 125 H252" stroke="var(--ink-3)" stroke-width="2" marker-end="url(#lift-arrow)"/>
+              <line x1="268" y1="196" x2="452" y2="56" stroke="var(--rule)" stroke-width="2"/>
+              <ellipse cx="400" cy="96" rx="42" ry="24" transform="rotate(-37 400 96)" fill="oklch(0.55 0.21 263 / 0.75)"/>
+              <ellipse cx="318" cy="158" rx="34" ry="20" transform="rotate(-37 318 158)" fill="oklch(0.55 0.21 263 / 0.5)"/>
+              <circle cx="352" cy="132" r="4" fill="var(--ink)"/>
+              <text x="360" y="150" font-size="13" fill="var(--ink-2)">P</text>
+              <path d="M355 129 L392 101" stroke="var(--ink)" stroke-width="1.6" marker-end="url(#lift-arrow)"/>
+              <path d="M349 135 L326 152" stroke="var(--ink)" stroke-width="1.6" marker-end="url(#lift-arrow)"/>
+              <text x="396" y="146" font-size="14" fill="var(--ink)">+&psi;</text>
+              <text x="268" y="142" font-size="14" fill="var(--ink)">&minus;&alpha;&#8857;&psi;</text>
+              <text x="430" y="60" font-size="15" fill="var(--ink)">C&#8321;</text>
+              <text x="278" y="200" font-size="15" fill="var(--ink)">C&#8322;</text>
+              <text x="360" y="232" font-size="13" text-anchor="middle" fill="var(--ink-2)">children, level &#8467;+1</text>
+            </svg>
+            <figcaption>The children lie on one axis through the parent, and the parent leaves the rendering set. With &alpha;&nbsp;=&nbsp;1 this is the Haar lifting step; a learned &alpha; gives +0.82 to +1.01 dB.</figcaption>
+          </figure>
+        </div>
+        <p class="ref">Y. Shi, S. Gasparini, G. Morin, W. T. Ooi. <i>Lifting 3D Gaussians: A Wavelet Multiresolution Representation for Scalable Gaussian Splatting Streaming.</i> MMSys 2027. &nbsp;yuang-ian.github.io/liftgs</p>
+      </div>
+    </section>
+
+    <!-- 45b: LapisGS vs LiftGS on Playroom. Source: yuang-ian.github.io/liftgs "Qualitative Comparison" (lapis_l*.png vs asym_l*.png,
+         fetched 2026-11-26); black side borders cropped, scaled to 756x498; the printed level, size and SSIM labels inpainted out (OpenCV Telea) and shown in the deck tags instead. -->
+    <section class="content patch-slide" id="liftcmp-slide">
+      <h2>LapisGS vs. LiftGS, Level by Level</h2>
+      <div class="compare-wrap" id="liftcmp">
+        <div class="stage"><div class="compare" data-prevent-swipe role="group" aria-label="Image comparison; drag to move the divider" style="--ar: 1.518">
+          <img class="left" src="assets/related/liftcmp-lapis-l0.jpg?v=2" alt="LapisGS render of Playroom at L0">
+          <img class="right" src="assets/related/liftcmp-lift-l0.jpg?v=2" alt="LiftGS render of Playroom at L0">
+          <div class="divider"></div>
+          <div class="knob"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+          <div class="tag l"><b>LapisGS</b><span data-l></span></div>
+          <div class="tag r"><b>LiftGS</b><span data-r></span></div>
+        </div></div>
+        <div class="compare-bar">
+          <div class="toggle" role="group" aria-label="Level" data-levels>
+            <button type="button" data-l="0" aria-pressed="true">L0</button><button type="button" data-l="1" aria-pressed="false">L1</button><button type="button" data-l="2" aria-pressed="false">L2</button><button type="button" data-l="3" aria-pressed="false">L3</button>
+          </div>
+          <span class="cmp-src">Playroom (Deep Blending). Renders from yuang-ian.github.io/liftgs; sizes are cumulative.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 46: PennyGS, for researchers. Source: arXiv 2611.27525v1 (read 2026-11-26), Fig. 1 table: Mip-NeRF 360 mean of 7 scenes,
+         full resolution, RTX 3070: Faster-GS 33m03s 28.45 dB, LichtFeld 28m30s 29.14, VkSplat 27m03s 28.39, FastGS 25m01s 28.36,
+         LiteGS 23m54s 29.30, PennyGS 4m24s 28.96. Abstract: >= 3.9x faster than the quickest of 9 others on four GPUs at 30k steps,
+         peak < 2 GB; RTX 3060 6m25s per Mip-NeRF 360 scene. Table 4, RTX 4090, Mip-NeRF 360: PennyGS 1m29s, next LichtFeld 8m07s, LiteGS 8m17s, FastGS 8m22s. Splat: 14 or 18 parameters instead of 59.  -->
+    <section class="content work-slide" id="pennygs-slide">
+      <h2>PennyGS: 4K training on consumer GPUs</h2>
+      <p class="venue">Nge, Shi, Morin, Gasparini, Bhojan, Ooi &middot; arXiv 2611.27525, 2026</p>
+      <div class="body">
+        <div class="work">
+          <ul>
+            <li><b>Problem.</b> Benchmarks train on ~1.6-megapixel images and research GPUs. At full resolution on a consumer GPU, per-pixel work and per-splat memory traffic both grow; no single stage dominates.</li>
+            <li><b>Idea.</b> Cut redundant work in every stage: a strided quarter of the pixels per step, SSIM on shifting tiles, a 14&ndash;18-parameter splat (flat RGB + directional cone opacity, not 59), fused projection and key emission, a warp-per-splat backward pass, and a fused sparse Adam step.</li>
+            <li><b>Result.</b> Fastest of 10 trainers on four GPUs, &ge;3.9&times; faster than the next, under 2 GB peak, competitive quality. On an RTX 4090, a full-resolution Mip-NeRF 360 scene trains in 1m 29s, against 8m 07s for the next fastest (LichtFeld).</li>
+          </ul>
+          <figure>
+            <svg viewBox="0 0 460 250" role="img" aria-label="Training time on an RTX 3070, Mip-NeRF 360 at full resolution: Faster-GS 33 min 3 s at 28.45 dB, LichtFeld 28 min 30 s at 29.14, VkSplat 27 min 3 s at 28.39, FastGS 25 min 1 s at 28.36, LiteGS 23 min 54 s at 29.30, PennyGS 4 min 24 s at 28.96">
+              <g font-size="14" fill="var(--ink)" text-anchor="end">
+                <text x="86" y="27">Faster-GS</text><text x="86" y="63">LichtFeld</text><text x="86" y="99">VkSplat</text><text x="86" y="135">FastGS</text><text x="86" y="171">LiteGS</text><text x="86" y="207" font-weight="640">PennyGS</text>
+              </g>
+              <g fill="var(--ink-3)">
+                <rect x="96" y="12" width="231.4" height="20" rx="3"/><rect x="96" y="48" width="199.5" height="20" rx="3"/><rect x="96" y="84" width="189.4" height="20" rx="3"/>
+                <rect x="96" y="120" width="175.1" height="20" rx="3"/><rect x="96" y="156" width="167.3" height="20" rx="3"/>
+              </g>
+              <rect x="96" y="192" width="30.8" height="20" rx="3" fill="var(--accent)"/>
+              <g font-size="13" fill="var(--ink-2)">
+                <text x="334" y="27">33m 03s &middot; 28.45</text><text x="302" y="63">28m 30s &middot; 29.14</text><text x="292" y="99">27m 03s &middot; 28.39</text>
+                <text x="278" y="135">25m 01s &middot; 28.36</text><text x="270" y="171">23m 54s &middot; 29.30</text><text x="133" y="207" fill="var(--ink)" font-weight="640">4m 24s &middot; 28.96 dB</text>
+              </g>
+              <line x1="96" y1="6" x2="96" y2="218" stroke="var(--rule-strong)" stroke-width="1"/>
+              <text x="96" y="244" font-size="12" fill="var(--ink-2)">training time &middot; test PSNR (dB)</text>
+            </svg>
+            <figcaption>Mip-NeRF 360 at full resolution, mean of 7 scenes, 30k steps on an RTX 3070 (paper, Fig. 1).</figcaption>
+          </figure>
+        </div>
+        <p class="ref">N. J. S. Nge, Y. Shi, G. Morin, S. Gasparini, A. Bhojan, W. T. Ooi. <i>PennyGS: Full Resolution 3DGS Training in Minutes on Consumer GPUs.</i> arXiv:2611.27525, 2026.</p>
+      </div>
+    </section>
+
+    <!-- 47: GSVC, for researchers. Source: longanwang-cs.github.io/gsvc and Longan Wang's research page (read 2026-11-26):
+         NOSSDAV 2025; anchor frames learned from scratch, propagation frames initialized from the previous frame and fine-tuned;
+         scene changes detected from loss differences; random splats added for large motion / new objects; low-contribution splats
+         pruned; optional two-pass encoding; residual quantization of parameter changes between frames; R-D comparable to AV1 and
+         VVC implementations (better or comparable MS-SSIM/VMAF except VVC); renders 1920x1080 at 1500 fps. 
+         Demo: static/videos/Jockey_GS.mp4 from the project page (3840x1080, centres | render, 16 MB), split into its two halves and stacked at 800x450 each, re-encoded (crf 24) to assets/related/gsvc-jockey-gaussians-render.mp4; content unchanged. The slide shows one half at a time (toggle). -->
+    <section class="content work-slide" id="gsvc-slide">
+      <h2>GSVC: video as 2D Gaussian splats</h2>
+      <p class="venue">Wang, Shi, Ooi &middot; NOSSDAV 2025</p>
+      <div class="body">
+        <div class="work">
+          <ul>
+            <li><b>Question.</b> Can 2D Gaussian splats replace signal-based primitives in a video codec? Each frame is a set of overlapping 2D splats that render to approximate it.</li>
+            <li><b>Idea.</b> Borrow from classical codecs. <b>Anchor frames</b> (the first frame and each scene change, found from jumps in the loss) are fitted from scratch; <b>propagation frames</b> start from the previous frame&rsquo;s splats and are fine-tuned, with random splats added for new content. Only the <b>residuals</b> of splat parameters between frames are quantized and coded.</li>
+            <li><b>Result.</b> Rate&ndash;distortion comparable to AV1 and VVC implementations, with no pre-training; the splat count is the rate knob. Decoding renders 1080p at 1500 fps.</li>
+          </ul>
+          <figure>
+            <div class="half-view" id="gsvc-view" data-half="bottom">
+              <video data-autoplay muted loop playsinline preload="auto" src="assets/related/gsvc-jockey-gaussians-render.mp4?v=2" aria-label="Jockey decoded from 9k Gaussians"></video>
+            </div>
+            <div class="view-bar">
+              <div class="toggle" role="group" aria-label="View">
+                <button type="button" data-half="bottom" aria-pressed="true" data-prevent-swipe>Decoded video</button><button type="button" data-half="top" aria-pressed="false" data-prevent-swipe>Splat centres</button>
+              </div>
+            </div>
+            <figcaption>From the project page: Jockey with 9k Gaussians. Switch between the decoded video and the splat centres moving with the content.</figcaption>
+          </figure>
+        </div>
+        <p class="ref">L. Wang, Y. Shi, W. T. Ooi. <i>GSVC: Efficient Video Representation and Compression Through 2D Gaussian Splatting.</i> NOSSDAV 2025. &nbsp;longanwang-cs.github.io/gsvc</p>
+      </div>
+    </section>
+
+    <!-- 48: P-GSVC, for researchers. Source: longanwang-cs.github.io/pgsvc (read 2026-11-26): MMSys 2026; base + enhancement
+         layers of 2D splats; ranking splats by contribution leaves gaps (splats are interdependent); joint training optimizes
+         all layers and layers <= i in each iteration, cycling i from the base to the second-highest layer; up to +1.9 dB (video)
+         and +2.6 dB (image) over sequential layer-wise training; gaps between adjacent levels ~0.2 dB; overhead vs a single
+         model of the same budget below ~1.1 dB with splats split evenly across layers; quality and resolution scalability. 
+         Demo: the page's first demo (YachtRide), static/videos/demo/{1,2,3}/rendered_video_h264.mp4 (Layer 1-3; 1108x622, 1566x880, 1920x1080), each scaled to 1024x576 and stacked vertically into assets/related/pgsvc-layers-stack.mp4 so one video drives all three panes in sync. -->
+    <section class="content work-slide" id="pgsvc-slide">
+      <h2>P-GSVC: layered progressive 2D splats</h2>
+      <p class="venue">Wang, Shi, Ooi &middot; MMSys 2026</p>
+      <div class="body">
+        <div class="work">
+          <ul>
+            <li><b>Problem.</b> Splats are fitted together, so they depend on each other. Ranking them by contribution and sending the top ones first leaves gaps in the image; training layers one after another fights the layers below.</li>
+            <li><b>Idea.</b> A base layer plus enhancement layers, trained <b>jointly</b>: each step optimizes the full set and the set up to layer <i>i</i>, cycling <i>i</i> from the base upward, so every prefix stays a good image. Works for images (one-frame videos) and video, scaling in quality and resolution.</li>
+            <li><b>Result.</b> Up to +1.9 dB (video) and +2.6 dB (image) over layer-by-layer training. The price of scalability is under ~1.1 dB against a single model of the same size.</li>
+          </ul>
+          <figure>
+            <div class="player tri-player" id="pgsvc-tri">
+              <div class="tri" data-prevent-swipe>
+                <video data-autoplay muted loop playsinline preload="auto" src="assets/related/pgsvc-layers-stack.mp4"></video>
+                <canvas width="1024" height="576" role="img" aria-label="YachtRide decoded with 1, 2 and 3 P-GSVC layers, side by side; drag a divider to move it"></canvas>
+                <div class="tri-bar" style="left: 33.33%"></div><div class="tri-bar" style="left: 66.67%"></div>
+                <div class="tri-knob" style="left: 33.33%"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+                <div class="tri-knob" style="left: 66.67%"><svg viewBox="0 0 24 24"><path d="M9 6 L3 12 L9 18 M15 6 L21 12 L15 18"/></svg></div>
+                <span class="tri-tag" style="left: 8px">Layer 1</span><span class="tri-tag" style="left: 50%; transform: translateX(-50%)">Layers 1&ndash;2</span><span class="tri-tag" style="right: 8px">Layers 1&ndash;3</span>
+              </div>
+              <div class="player-bar">
+                <button type="button" class="play" aria-label="Pause" data-prevent-swipe>
+                  <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                  <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+                </button>
+                <input class="range seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek" data-prevent-swipe>
+                <output class="time">0.0 / 0.0 s</output>
+              </div>
+            </div>
+            <figcaption>YachtRide (UVG), decoded with 1, 2 and 3 layers. Drag a divider to compare.</figcaption>
+          </figure>
+        </div>
+        <p class="ref">L. Wang, Y. Shi, W. T. Ooi. <i>P-GSVC: Layered Progressive 2D Gaussian Splatting for Scalable Image and Video.</i> MMSys 2026. &nbsp;longanwang-cs.github.io/pgsvc</p>
+      </div>
+    </section>
+
+    <!-- 49: Fast-GSVC, for researchers. Source: arXiv 2611.30629 abstract (read 2026-11-26; the project page is "coming soon"):
+         MMSys 2027; faster fitting via better initialization, smoother yet more aggressive updates, coarse-to-fine progressive
+         optimization, optical-flow guidance for initialization and propagation; temporal-aware quantization that keeps residuals
+         concentrated; UVG: encoding time down by up to 92.5% (13.4x vs GSVC), up to 58% smaller at comparable PSNR, up to +2.5 dB
+         at comparable bpp. The bar chart shows the 13.4x as relative encoding time (1 vs 1/13.4 = 0.075). 
+         Graph (user, 2026-11-26): arXiv 2611.30629v1 Sec. 4.2 / Fig. 10: 50-frame IPPPP video 7.56 h -> 34 min (13.4x); speed-ups
+         anchor 4.6x, propagation 2.4x (representation optimization), I-frame 7.4x, P-frame 29.4x (quantization-aware fine-tuning). -->
+    <section class="content work-slide" id="fastgsvc-slide">
+      <h2>Fast-GSVC: faster, smaller, better-looking</h2>
+      <p class="venue">Wang, Shi, Tan, Ooi &middot; MMSys 2027</p>
+      <div class="body">
+        <div class="work">
+          <ul>
+            <li><b>Problem.</b> Fitting splats to every frame makes GSVC slow to encode, and its quantization fine-tuning ignores how similar neighbouring frames are.</li>
+            <li><b>Idea.</b> Speed up fitting with better initialization, smoother but more aggressive updates, coarse-to-fine optimization, and <b>optical flow</b> to place and propagate splats. Keep splats correlated across frames so residuals stay small, and quantize with <b>temporal awareness</b>.</li>
+            <li><b>Result.</b> On UVG, encoding is up to 13.4&times; faster than GSVC (&minus;92.5% time). At equal PSNR, files are up to 58% smaller; at equal bits per pixel, PSNR is up to 2.5 dB higher.</li>
+          </ul>
+          <figure>
+            <svg viewBox="0 0 460 272" role="img" aria-label="Encoding a 50-frame UVG video: GSVC about 7.56 hours, Fast-GSVC about 34 minutes, 13.4 times faster. Speed-up per stage: anchor fit 4.6x, propagation fit 2.4x, I-frame quantization 7.4x, P-frame quantization 29.4x">
+              <text x="0" y="14" font-size="13" fill="var(--ink-2)">Encoding a 50-frame UVG video</text>
+              <text x="86" y="45" text-anchor="end" font-size="14" fill="var(--ink)">GSVC</text>
+              <rect x="96" y="30" width="330" height="22" rx="3" fill="var(--ink-3)"/>
+              <text x="418" y="46" text-anchor="end" font-size="13" fill="var(--on-night)">7.56 h</text>
+              <text x="86" y="83" text-anchor="end" font-size="14" fill="var(--ink)" font-weight="640">Fast-GSVC</text>
+              <rect x="96" y="68" width="24.7" height="22" rx="3" fill="var(--accent)"/>
+              <text x="128.7" y="84" font-size="13" fill="var(--ink)" font-weight="640">34 min &middot; 13.4&times; faster</text>
+              <line x1="96" y1="24" x2="96" y2="96" stroke="var(--rule-strong)" stroke-width="1"/>
+              <text x="0" y="134" font-size="13" fill="var(--ink-2)">Speed-up per stage over GSVC</text>
+              <text x="150" y="165" text-anchor="end" font-size="13" fill="var(--ink)">Anchor fit</text><rect x="160" y="152" width="40.7" height="18" rx="3" fill="var(--accent)"/><text x="206.7" y="166" font-size="13" fill="var(--ink)">4.6&times;</text>
+              <text x="150" y="195" text-anchor="end" font-size="13" fill="var(--ink)">Propagation fit</text><rect x="160" y="182" width="21.2" height="18" rx="3" fill="var(--accent)"/><text x="187.2" y="196" font-size="13" fill="var(--ink)">2.4&times;</text>
+              <text x="150" y="225" text-anchor="end" font-size="13" fill="var(--ink)">I-frame quantization</text><rect x="160" y="212" width="65.4" height="18" rx="3" fill="var(--accent)"/><text x="231.4" y="226" font-size="13" fill="var(--ink)">7.4&times;</text>
+              <text x="150" y="255" text-anchor="end" font-size="13" fill="var(--ink)">P-frame quantization</text><rect x="160" y="242" width="260.0" height="18" rx="3" fill="var(--accent)"/><text x="426.0" y="256" font-size="13" fill="var(--ink)">29.4&times;</text>
+              <line x1="160" y1="146" x2="160" y2="272" stroke="var(--rule-strong)" stroke-width="1"/>
+            </svg>
+            <figcaption>Paper, Sec. 4.2: wall-clock encoding time with IPPPP coding, averaged over Gaussian budgets of 9k&ndash;45k. Fitting is 2&ndash;5&times; faster; quantization fine-tuning of P-frames is 29&times; faster.</figcaption>
+          </figure>
+        </div>
+        <p class="ref">L. Wang, Y. Shi, C. Q. Tan, W. T. Ooi. <i>Faster, Smaller, and Better-Looking: Fast-GSVC for 2D Gaussian Video Coding.</i> MMSys 2027. arXiv:2611.30629.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script src="lib/reveal/reveal.js"></script>
+<script src="assets/lego-splat.js"></script>
+<script src="assets/playroom-cluster.js"></script>
+<script src="splat-viewer.js"></script>
+<script>
+  Reveal.initialize({
+    width: 1280, height: 720, margin: 0.04,
+    hash: true, slideNumber: 'c/t', transition: 'fade', transitionSpeed: 'fast', backgroundTransition: 'fade',
+    center: false,
+  }).then(() => {
+    const viewer = window.initSplatViewer(document.getElementById('lego-viewer'));
+    // Reveal scales the slide with a CSS transform; redraw when the viewer slide comes into view.
+    const playroom = window.initPlayroomViewer(document.getElementById('playroom-viewer'));
+    const layers = window.initLayersViewer(document.getElementById('layers-viewer'));
+    const cluster = window.initClusterViewer(document.getElementById('cluster-viewer'));
+    const truck = window.initTruckViewer(document.getElementById('truck-viewer'));
+    const truckLayers = window.initTruckLayersViewer(document.getElementById('truck-layers-viewer'));
+    const money = window.initMoneyViewer(document.getElementById('money-viewer'));
+    const truckMoney = window.initTruckMoneyViewer(document.getElementById('truck-money-viewer'));
+    const prog = window.initProgressiveViewer(document.getElementById('prog-viewer'));
+    const progCtl = prog && progressiveController(prog, document.getElementById('prog-viewer'));
+    const progSp = window.initProgressiveSpViewer(document.getElementById('prog-sp-viewer'));
+    const progSpCtl = progSp && progressiveController(progSp, document.getElementById('prog-sp-viewer'), {
+      curve: SP_CURVE, compare: R1B_CURVE, boundary: { n: 669928, label: 'Sketch from here' },
+    });
+    window.deckProgress = { progressive: progCtl, progressiveSp: progSpCtl };
+    const lazy = [[playroom, 'playroom-slide'], [truck, 'truck-slide'], [layers, 'layers-slide'], [truckLayers, 'truck-layers-slide'],
+      [money, 'money-slide'], [truckMoney, 'truck-money-slide'], [prog, 'progressive-slide'], [progSp, 'progressive-sp-slide']]
+      .filter(([v]) => v).map(([v, id]) => [v, id, Reveal.getIndices(document.getElementById(id)).h]);
+    const sync = () => {
+      const current = Reveal.getCurrentSlide();
+      if (viewer) viewer.setActive(current.id === 'viewer-slide');
+      if (cluster) cluster.setActive(current.id === 'cluster-slide');
+      if (progCtl && current.id !== 'progressive-slide') progCtl.pause();
+      if (progSpCtl && current.id !== 'progressive-sp-slide') progSpCtl.pause();
+      // Start loading each 2.5 M-Gaussian Playroom model one slide ahead, so it is ready on arrival.
+      for (const [v, id, index] of lazy) {
+        if (Reveal.getIndices().h >= index - 1) v.load();
+        if (current.id === id) v.request();
+      }
+    };
+    Reveal.on('slidechanged', sync);
+    sync();
+  });
+
+  // Slides 37-38: progressive decoding. Gaussians arrive at a constant rate (all 142.6 MB in 60 s) in the order of the
+  // model's records; the viewer draws the first n. PSNR: measured at the curve's prefixes (progressive.json), linear in
+  // between. opts.compare: a second measured curve drawn for comparison; opts.boundary: { n, label } marks a layer change.
+  const R1B_CURVE = [[2546, 10.06], [5092, 11.7], [12731, 14.75], [25461, 16.88], [50922, 18.97], [76383, 20.35], [127306, 22.36],
+      [190959, 24.23], [254612, 25.73], [381917, 27.77], [509223, 28.84], [636529, 29.39], [763835, 29.65], [891141, 29.77],
+      [1018446, 29.84], [1145752, 29.88], [1273058, 29.89], [1400364, 29.9], [1527670, 29.89], [1654975, 29.89], [1782281, 29.89],
+      [1909587, 29.89], [2036893, 29.89], [2164199, 29.89], [2291504, 29.89], [2418810, 29.89], [2546116, 29.89]];
+  const SP_CURVE = [[2546, 10.14], [5092, 11.76], [12731, 14.95], [25461, 17.35], [50922, 19.9], [76383, 21.7], [127306, 24.28],
+    [190959, 26.41], [254612, 27.61], [381917, 28.4], [509223, 28.45], [636529, 28.4], [669928, 28.4], [763835, 28.56], [891141, 28.7],
+    [1018446, 28.82], [1145752, 28.91], [1273058, 29.01], [1400364, 29.11], [1527670, 29.19], [1654975, 29.28], [1782281, 29.36],
+    [1909587, 29.42], [2036893, 29.49], [2164199, 29.55], [2291504, 29.6], [2418810, 29.64], [2546116, 29.66]];
+  function progressiveController(viewer, root, opts = {}) {
+    const N = 2546116, T = 60;
+    const CURVE = opts.curve || R1B_CURVE;
+    const $ = (q) => root.querySelector(q);
+    const main = $('.prog-main'), play = $('.play'), seek = $('.seek'), time = $('.time');
+    const nEl = $('[data-n]'), pctEl = $('[data-pct]'), psnrEl = $('[data-psnr]');
+    const svg = $('.prog-chart'), NS = 'http://www.w3.org/2000/svg';
+    const el = (tag, attrs, parent, text) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      parent.append(e); return e;
+    };
+    const W = 400, H = 196, L = 40, R = 14, TOP = 8, B = 42, Y0 = 10, Y1 = 31;
+    const x = (n) => L + (W - L - R) * n / N, y = (p) => TOP + (H - TOP - B) * (Y1 - p) / (Y1 - Y0);
+    const grid = el('g', { class: 'grid' }, svg), axis = el('g', { class: 'axis' }, svg);
+    for (const p of [10, 15, 20, 25, 30]) {
+      el('line', { x1: L, x2: W - R, y1: y(p), y2: y(p) }, grid);
+      el('text', { x: L - 8, y: y(p) + 4, 'text-anchor': 'end' }, axis, p);
+    }
+    for (const m of [0, 0.5, 1, 1.5, 2, 2.5]) el('text', { x: x(m * 1e6), y: H - B + 18, 'text-anchor': 'middle' }, axis, m ? `${m} M` : '0');
+    el('text', { class: 'title', x: L + (W - L - R) / 2, y: H - 4, 'text-anchor': 'middle' }, axis, 'Gaussians received');
+    el('text', { class: 'title', x: 12, y: TOP + (H - TOP - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${TOP + (H - TOP - B) / 2})` }, axis, 'PSNR (dB)');
+    const path = (c) => c.map(([n, p], i) => `${i ? 'L' : 'M'}${x(n).toFixed(1)},${y(p).toFixed(1)}`).join('');
+    const d = path(CURVE), clipId = `${root.id}-clip`;
+    const clip = el('rect', { x: 0, y: 0, width: 0, height: H }, el('clipPath', { id: clipId }, el('defs', {}, svg)));
+    if (opts.boundary) {
+      const bx = x(opts.boundary.n);
+      el('line', { class: 'boundary', x1: bx, x2: bx, y1: TOP, y2: H - B }, svg);
+      el('text', { class: 'boundary-label', x: bx + 5, y: y(11.2) }, svg, opts.boundary.label);
+    }
+    if (opts.compare) {
+      el('path', { class: 'cmp-curve', d: path(opts.compare) }, svg);
+    }
+    el('path', { class: 'curve', d }, svg);
+    el('path', { class: 'done', d, 'clip-path': `url(#${clipId})` }, svg);
+    const now = el('line', { class: 'now', y1: TOP, y2: H - B }, svg);
+    const dot = el('circle', { class: 'dot', r: 5 }, svg);
+    const psnrAt = (n) => {
+      if (n < CURVE[0][0]) return null;
+      for (let i = 1; i < CURVE.length; i++) {
+        const [n0, p0] = CURVE[i - 1], [n1, p1] = CURVE[i];
+        if (n <= n1) return p0 + (p1 - p0) * (n - n0) / (n1 - n0);
+      }
+      return CURVE[CURVE.length - 1][1];
+    };
+    let t = 0, playing = false, last = 0, loaded = false;
+    function show() {
+      const n = Math.round(N * t / T), p = psnrAt(n);
+      if (loaded) viewer.setRange(0, n);
+      nEl.textContent = n.toLocaleString('en-US');
+      pctEl.textContent = `${(100 * n / N).toFixed(n > 0 && n < N / 10 ? 1 : 0)}%`;
+      psnrEl.textContent = p == null ? '—' : p.toFixed(2);
+      clip.setAttribute('width', x(n));
+      now.setAttribute('x1', x(n)); now.setAttribute('x2', x(n));
+      dot.style.display = p == null ? 'none' : '';
+      if (p != null) { dot.setAttribute('cx', x(n)); dot.setAttribute('cy', y(p)); }
+      seek.value = Math.round(t * 10);
+      seek.style.setProperty('--fill', `${100 * t / T}%`);
+      time.textContent = `${t.toFixed(1)} s / ${T} s`;
+    }
+    function tick(ts) {
+      if (!playing) return;
+      if (last) t = Math.min(T, t + (ts - last) / 1000);
+      last = ts; show();
+      if (t >= T) setPlaying(false); else requestAnimationFrame(tick);
+    }
+    function setPlaying(on) {
+      if (on && t >= T) t = 0;
+      playing = on; last = 0;
+      main.classList.toggle('paused', !on);
+      play.setAttribute('aria-label', on ? 'Pause' : 'Play');
+      if (on) requestAnimationFrame(tick);
+    }
+    play.addEventListener('click', () => setPlaying(!playing));
+    seek.addEventListener('input', () => { t = Number(seek.value) / 10; show(); });
+    const load = viewer.load;
+    viewer.load = () => load().then(() => { if (!loaded) { loaded = true; show(); } });
+    show();
+    // setCount: jump to the moment n Gaussians have arrived (used by the PDF export).
+    return { pause: () => setPlaying(false), setCount: (n) => { setPlaying(false); t = T * n / N; show(); } };
+  }
+
+  // Slides 22-25: one roadmap SVG, drawn into every .roadmap[data-step]; earlier steps are done, data-step is current.
+  (function () {
+    const steps = [
+      { label: 'Cluster', icon: '<ellipse cx="12" cy="12" rx="9" ry="6.5" stroke-dasharray="2.6 2.4"/><circle class="dot" cx="8.5" cy="11" r="1.6"/><circle class="dot" cx="12.5" cy="9.5" r="1.6"/><circle class="dot" cx="15.5" cy="13" r="1.6"/><circle class="dot" cx="11" cy="14.5" r="1.6"/>' },
+      { label: 'Fit', icon: '<path d="M3 17 C7 4, 13 21, 21 6"/><circle class="dot" cx="5" cy="10.5" r="1.5"/><circle class="dot" cx="11.5" cy="14.5" r="1.5"/><circle class="dot" cx="18.5" cy="9" r="1.5"/>' },
+      { label: 'Split', icon: '<path d="M4 12 H9 M9 12 L15.5 6.5 M9 12 L15.5 17.5"/><circle class="dot" cx="4" cy="12" r="2"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/>' },
+      { label: 'Recover', icon: '<path d="M19 12 A7 7 0 1 1 16.9 7"/><path d="M17.5 3.2 L17.2 7.4 L13 7"/><circle class="dot" cx="12" cy="12" r="2"/>' },
+    ];
+    const gap = 132, r = 26, x0 = 36, cy = 32;
+    document.querySelectorAll('.roadmap[data-step]').forEach((el) => {
+      const cur = Number(el.dataset.step);
+      const links = steps.slice(1).map((_, i) =>
+        `<line class="link${i + 2 <= cur ? ' done' : ''}" x1="${x0 + i * gap + r + 6}" y1="${cy}" x2="${x0 + (i + 1) * gap - r - 6}" y2="${cy}"/>`).join('');
+      const nodes = steps.map((st, i) => {
+        const x = x0 + i * gap, state = i + 1 === cur ? 'current' : i + 1 < cur ? 'done' : '';
+        return `<g class="node ${state}">${state === 'current' ? `<circle class="halo" cx="${x}" cy="${cy}" r="${r + 7}"/>` : ''}` +
+          `<circle cx="${x}" cy="${cy}" r="${r}"/>` +
+          `<g class="icon" transform="translate(${x - 16.2} ${cy - 16.2}) scale(1.35)">${st.icon}</g>` +
+          `<text x="${x}" y="${cy + r + 22}">${st.label}</text></g>`;
+      }).join('');
+      el.innerHTML = `<svg viewBox="0 0 ${2 * x0 + (steps.length - 1) * gap} ${cy + r + 30}" role="img" aria-label="Step ${cur} of ${steps.length}: ${steps[cur - 1].label}">${links}${nodes}</svg>`;
+    });
+  })();
+
+  // Slides 28-29: before/after slider over two renders of the same test view.
+  // views: [test-view index, left PSNR, right PSNR]; images are assets/fp16/{scene}-{NN}-{row}.jpg.
+  function compareSlider(id, rows, data) {
+    const root = document.getElementById(id);
+    const box = root.querySelector('.compare');
+    const [imgL, imgR] = [box.querySelector('.left'), box.querySelector('.right')];
+    const tagL = box.querySelector('[data-l]'), tagR = box.querySelector('[data-r]');
+    const missing = box.querySelector('.missing');
+    const viewBar = root.querySelector('[data-views]');
+    const sceneButtons = [...root.querySelectorAll('[data-scene]')];
+    const mb = (b) => (b == null ? '— MB' : `${(b / 1e6).toFixed(1)} MB`);
+    const db = (p) => (p == null ? '— dB' : `${p.toFixed(2)} dB`);
+    let scene = 'playroom', view = 0;
+    function show() {
+      const d = data[scene], [index, pl, pr] = d.views[view];
+      const name = (row) => `assets/fp16/${scene}-${String(index).padStart(2, '0')}-${row}.jpg`;
+      missing.hidden = true;
+      box.style.setProperty('--ar', d.ar);
+      imgL.src = name(rows[0]); imgR.src = name(rows[1]);
+      tagL.innerHTML = `<em>${db(pl)}</em> &middot; ${d.left.note ?? mb(d.left.bytes)}`;
+      tagR.innerHTML = `<em>${db(pr)}</em> &middot; ${d.right.note ?? mb(d.right.bytes)}`;
+      sceneButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === scene)));
+      viewBar.innerHTML = d.views.map((v, i) =>
+        `<button type="button" data-view="${i}" aria-pressed="${i === view}">View ${i + 1}</button>`).join('');
+    }
+    [imgL, imgR].forEach((im) => im.addEventListener('error', () => { missing.hidden = false; }));
+    sceneButtons.forEach((b) => b.addEventListener('click', () => { scene = b.dataset.scene; view = 0; show(); }));
+    viewBar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-view]');
+      if (b) { view = Number(b.dataset.view); show(); }
+    });
+    // Drag anywhere on the image to move the divider; arrow keys also move it when the image has focus.
+    const setSplit = (x) => box.style.setProperty('--split', `${Math.max(0, Math.min(100, x))}%`);
+    const fromEvent = (e) => { const r = box.getBoundingClientRect(); setSplit(((e.clientX - r.left) / r.width) * 100); };
+    box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); fromEvent(e); });
+    box.addEventListener('pointermove', (e) => { if (box.hasPointerCapture(e.pointerId)) fromEvent(e); });
+    box.tabIndex = 0;
+    box.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.stopPropagation(); e.preventDefault();
+      const cur = parseFloat(getComputedStyle(box).getPropertyValue('--split')) || 50;
+      setSplit(cur + (e.key === 'ArrowRight' ? 2 : -2));
+    });
+    show();
+  }
+  const R6_16 = {
+    playroom: { bytes: 14471769, psnr: [30.32, 23.40, 30.08, 30.56] },
+    truck: { bytes: 20237117, psnr: [26.32, 25.51, 25.04, 25.05] },
+  };
+  const VIEWS = { playroom: [0, 9, 18, 28], truck: [0, 10, 20, 31] };
+  const AR = { playroom: 1264 / 832, truck: 979 / 546 };
+  const pair = (left, right = R6_16) => Object.fromEntries(Object.keys(left).map((s) => [s, {
+    ar: AR[s], left: { bytes: left[s].bytes }, right: { bytes: right[s].bytes },
+    views: VIEWS[s].map((v, i) => [v, left[s].psnr[i], right[s].psnr[i]]),
+  }]));
+  const PENDING = { playroom: { bytes: null, psnr: [] }, truck: { bytes: null, psnr: [] } };
+  // Views per scene, in order: best and worst test view of the left row, then smallest and largest |left - right| gap
+  // (per-view PSNR from each row's eval_decoded/per_view.json; no ties, so no average-view replacements).
+  const views = (bytesL, bytesR, v) => ({ left: { bytes: bytesL }, right: { bytes: bytesR }, views: v });
+  // Slide 31: r1b-16 (every Gaussian fp16) vs r6-16.
+  compareSlider('fp16-compare', ['r1b-16', 'r6-16'], {
+    playroom: { ar: AR.playroom, ...views(32728714, 14471769, [[5, 35.49, 35.25], [9, 23.25, 23.40], [18, 30.10, 30.08], [23, 27.38, 28.73]]) },
+    truck: { ar: AR.truck, ...views(33701922, 20237117, [[0, 26.57, 26.32], [27, 21.61, 21.68], [10, 25.53, 25.51], [29, 23.78, 23.12]]) },
+  });
+  // Slide 32: r6 (float32 Patch positions) vs r6-16.
+  compareSlider('r6-compare', ['r6', 'r6-16'], {
+    playroom: { ar: AR.playroom, ...views(17834384, 14471769, [[5, 35.60, 35.25], [9, 23.46, 23.40], [14, 26.50, 26.50], [4, 32.94, 31.61]]) },
+    truck: { ar: AR.truck, ...views(26178392, 20237117, [[0, 26.14, 26.32], [27, 21.53, 21.68], [16, 24.47, 24.47], [10, 25.02, 25.51]]) },
+  });
+  // Slide 39: both progressive orders after 190,959 Gaussians; views with the largest per-view gap.
+  compareSlider('prog-compare', ['prog-r1b', 'prog-sp'], {
+    playroom: { ar: AR.playroom, left: { note: 'mean 24.23 dB' }, right: { note: 'mean 26.41 dB' },
+      views: [[1, 22.78, 26.37], [11, 18.63, 22.15]] },
+  });
+  // Hidden slides (placeholders until the fp16-factor runs finish): r6-16 vs the Patch pruned to 25% and 6.25%.
+  compareSlider('f4-compare', ['r6-16', 'r6-16-f4'], pair(R6_16, PENDING));
+  compareSlider('f16-compare', ['r6-16', 'r6-16-f16'], pair(R6_16, PENDING));
+
+
+  // Slides 33-34: PSNR vs log size. Rows in SUMMARY-TABLE.md order; hover a point for its row, legend toggles a scene.
+  // Both slides use the same axes; slide 34 holds Bonsai alone.
+  (function () {
+    // Table rows: Original 3DGS (SH3), SH0 only (r1b retrained, uncompressed), r1b-16, r4, r5, r6, r6-16.
+    // Sketch shares (Gaussians): r4 is not targeted, 16-23% on the scenes checked; r5 targets 50%; r6 targets 75%, the most the search reaches ("max Sketch").
+    const ROWS = ["Original 3DGS", "Base color only, uncompressed", "No Sketch (all Patches), 16-bit positions", "Sketch & Patch, ~20% Sketch", "Sketch & Patch, 50% Sketch", "Sketch & Patch, max Sketch", "Sketch & Patch, max Sketch, 16-bit positions"];
+    // ext: our SOG on r1b (sog-eval 20261124-134735, quantized PSNR, total SOG file MB), then our HAC++ low/high runs (hac-plus hacpp-seven-scenes-sm90-r1: HAC++'s own PSNR, bitstream file MB), in EXT order.
+    const ALL = [{"name": "Garden", "color": "#2a78d6", "pts": [[27.31, 1377.0], [27.0, 326.7], [26.98, 76.2], [26.89, 91.8], [26.66, 63.3], [26.43, 47.7], [26.45, 37.9]], "ext": [[26.26, 55.64], [27.18, 12.47], [27.49, 27.35]]}, {"name": "Train", "color": "#eb6834", "pts": [[21.79, 242.3], [21.47, 57.5], [21.57, 14.2], [21.47, 14.7], [21.25, 11.7], [21.25, 9.2], [21.26, 7.4]], "ext": [[20.66, 9.6], [22.38, 4.72], [22.6, 7.78]]}, {"name": "Truck", "color": "#1baf7a", "lbl": [-4, -16], "pts": [[24.99, 599.7], [24.79, 142.3], [24.84, 33.7], [24.68, 38.0], [24.5, 27.1], [24.48, 26.2], [24.55, 20.2]], "ext": [[23.88, 23.75], [25.95, 5.72], [26.01, 9.76]]}, {"name": "Playroom", "color": "#eda100", "pts": [[30.07, 600.9], [29.89, 142.6], [29.71, 32.7], [29.79, 38.7], [29.82, 27.4], [29.87, 17.8], [29.66, 14.5]], "ext": [[29.16, 23.31], [30.54, 2.16], [30.62, 4.2]]}, {"name": "Dr Johnson", "color": "#e87ba4", "pts": [[28.98, 803.6], [29.02, 190.7], [28.89, 44.4], [28.95, 53.4], [28.9, 36.7], [28.85, 22.9], [28.78, 18.7]], "ext": [[28.52, 30.77], [29.56, 3.22], [29.79, 6.09]]}, {"name": "Bicycle", "color": "#8f5bd6", "pts": [[25.19, 1447.1], [24.5, 343.4], [24.45, 81.7], [24.3, 96.9], [23.91, 66.2], [23.72, 56.5], [23.7, 44.4]], "ext": [[23.58, 57.37], [25.05, 14.2], [25.09, 32.8]]}, {"name": "Bonsai", "color": "#8a5a2b", "pts": [[32.05, 293.8], [31.04, 69.7], [31.12, 16.2], [30.66, 18.7], [29.98, 13.7], [29.44, 10.4], [29.48, 8.4]], "ext": [[29.85, 11.57], [32.29, 5.2], [32.79, 11.2]]}];
+    const EXT = [['SOG', 'on Patch-only', 'sq', false], ['HAC++', 'low rate', 'tri', false], ['HAC++', 'high rate', 'tri', false]];
+    // Slide 33 is built up over three copies: baselines (rows 0-2), then Sketch & Patch (rows 3-6), then SOG and HAC++.
+    const notBonsai = ALL.filter((t) => t.name !== 'Bonsai');
+    rdChart('rd-chart-1', notBonsai, { rows: 3, ext: false });
+    rdChart('rd-chart-2', notBonsai, { rows: ROWS.length, ext: false });
+    rdChart('rd-chart', notBonsai);
+    rdChart('rd-chart-bonsai', ALL.filter((t) => t.name === 'Bonsai'));
+    function rdChart(id, ALLSERIES, opt = {}) {
+    const nRows = opt.rows ?? ROWS.length, showExt = opt.ext ?? true;
+    const SERIES = ALLSERIES.map((t) => ({ ...t, pts: t.pts.slice(0, nRows), ext: showExt ? t.ext : [] }));
+    const SHOWN = ROWS.slice(0, nRows), SHOWN_EXT = showExt ? EXT : [];
+    const root = document.getElementById(id);
+    if (!root) return;
+    const svg = root.querySelector('svg'), tip = root.querySelector('.rd-tip'), legend = root.querySelector('.rd-legend');
+    const NS = 'http://www.w3.org/2000/svg';
+    const W = 1100, H = 440, M = { l: 64, r: 24, t: 14, b: 50 };
+    const X0 = Math.log10(2), X1 = Math.log10(2000), Y0 = 20.5, Y1 = 33.6;
+    const x = (mb) => M.l + (Math.log10(mb) - X0) / (X1 - X0) * (W - M.l - M.r);
+    const y = (db) => H - M.b - (db - Y0) / (Y1 - Y0) * (H - M.t - M.b);
+    const el = (tag, attrs, parent, text) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      parent.appendChild(e); return e;
+    };
+    const grid = el('g', { class: 'grid' }, svg), axis = el('g', { class: 'axis' }, svg);
+    [2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].forEach((v) => {
+      el('line', { x1: x(v), x2: x(v), y1: M.t, y2: H - M.b }, grid);
+      el('text', { x: x(v), y: H - M.b + 22, 'text-anchor': 'middle' }, axis, v.toLocaleString('en-US'));
+    });
+    for (let v = 21; v <= 33; v += 1) {
+      el('line', { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v) }, grid);
+      el('text', { x: M.l - 10, y: y(v) + 5, 'text-anchor': 'end' }, axis, v);
+    }
+    el('text', { class: 'title', x: (M.l + W - M.r) / 2, y: H - 6, 'text-anchor': 'middle' }, axis, 'Size (MB, log scale)');
+    el('text', { class: 'title', 'text-anchor': 'middle', transform: `translate(16 ${(M.t + H - M.b) / 2}) rotate(-90)` }, axis, 'PSNR (dB)');
+    const groups = SERIES.map((s) => {
+      const g = el('g', { class: 'series' }, svg);
+      el('path', { d: s.pts.map(([db, mb], i) => `${i ? 'L' : 'M'}${x(mb).toFixed(1)} ${y(db).toFixed(1)}`).join(''), stroke: s.color }, g);
+      s.pts.forEach(([db, mb]) => el('circle', { cx: x(mb), cy: y(db), r: 5, fill: s.color }, g));
+      s.ext.forEach(([db, mb], ei) => {
+        const cx = x(mb), cy = y(db);
+        if (EXT[ei][2] === 'dia') el('path', { class: 'ext', d: `M${cx} ${cy - 8}L${cx + 8} ${cy}L${cx} ${cy + 8}L${cx - 8} ${cy}Z`, style: `fill:${s.color};stroke:var(--bg);stroke-width:1.5` }, g);
+        else if (EXT[ei][2] === 'sq') el('rect', { class: 'ext', x: cx - 5.5, y: cy - 5.5, width: 11, height: 11, style: `fill:${s.color}` }, g);
+        else el('path', { class: 'ext', d: `M${cx} ${cy - 8}L${cx + 7.5} ${cy + 5.5}L${cx - 7.5} ${cy + 5.5}Z`, style: `fill:${s.color};stroke:var(--bg);stroke-width:1.5` }, g);
+      });
+      const [db, mb] = s.pts[0]; // label at the original-3DGS end, clear of the published points
+      const [dx, dy] = s.lbl || [12, 5]; // Truck: above its point, clear of the Bicycle line
+      el('text', { class: 'lbl', x: x(mb) + dx, y: y(db) + dy, 'text-anchor': 'start' }, g, s.name);
+      return g;
+    });
+    const hl = el('circle', { class: 'hl', r: 9, visibility: 'hidden' }, svg);
+    const hits = el('g', {}, svg);
+    const on = SERIES.map(() => true);
+    const hide = () => { tip.hidden = true; hl.setAttribute('visibility', 'hidden'); groups.forEach((g) => g.classList.remove('dim')); };
+    SERIES.forEach((s, si) => s.pts.forEach(([db, mb], ri) => {
+      const c = el('circle', { class: 'hit', cx: x(mb), cy: y(db), r: 14 }, hits);
+      c.dataset.s = si;
+      c.addEventListener('pointerenter', () => {
+        if (!on[si]) return;
+        groups.forEach((g, gi) => g.classList.toggle('dim', gi !== si));
+        hl.setAttribute('cx', x(mb)); hl.setAttribute('cy', y(db)); hl.setAttribute('visibility', 'visible');
+        tip.innerHTML = `<b>${s.name}</b> · ${ROWS[ri]}<br><span class="m">${db.toFixed(2)} dB · ${mb.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB</span>`;
+        tip.style.left = `${x(mb) / W * 100}%`; tip.style.top = `${y(db) / H * 100}%`; tip.hidden = false;
+      });
+      c.addEventListener('pointerleave', hide);
+    }));
+    SERIES.forEach((s, si) => s.ext.forEach(([db, mb], ei) => {
+      const c = el('circle', { class: 'hit', cx: x(mb), cy: y(db), r: 12 }, hits);
+      c.dataset.s = si;
+      c.addEventListener('pointerenter', () => {
+        if (!on[si]) return;
+        groups.forEach((g, gi) => g.classList.toggle('dim', gi !== si));
+        hl.setAttribute('cx', x(mb)); hl.setAttribute('cy', y(db)); hl.setAttribute('visibility', 'visible');
+        tip.innerHTML = `<b>${s.name}</b> · ${EXT[ei][0]}, ${EXT[ei][1]}<span class="m">${EXT[ei][3] ? ' (published)' : ''}</span><br><span class="m">${db.toFixed(2)} dB · ${mb.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} MB</span>`;
+        tip.style.left = `${x(mb) / W * 100}%`; tip.style.top = `${y(db) / H * 100}%`; tip.hidden = false;
+      });
+      c.addEventListener('pointerleave', hide);
+    }));
+    SERIES.forEach((s, si) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('aria-pressed', 'true');
+      b.innerHTML = `<span class="sw" style="background:${s.color}"></span>${s.name}`;
+      b.addEventListener('click', () => {
+        on[si] = !on[si]; b.setAttribute('aria-pressed', String(on[si]));
+        groups[si].classList.toggle('off', !on[si]);
+        hits.querySelectorAll(`[data-s="${si}"]`).forEach((h) => { h.style.display = on[si] ? '' : 'none'; });
+        hide();
+      });
+      legend.appendChild(b);
+    });
+    const key = document.createElement('span');
+    key.className = 'rd-key';
+    key.innerHTML = '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5"/></svg>Ours <svg viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10"/></svg>SOG <span class="m">(on Patch-only)</span> <svg viewBox="0 0 14 12"><path d="M7 0L14 12H0Z"/></svg>HAC++';
+    if (showExt) legend.appendChild(key);
+    const table = root.querySelector('table');
+    table.innerHTML = `<thead><tr><th>Row</th>${SERIES.map((s) => `<th>${s.name}</th>`).join('')}</tr></thead><tbody>${
+      SHOWN.map((r, ri) => `<tr><td>${r}</td>${SERIES.map((s) => `<td>${s.pts[ri][0].toFixed(2)} dB, ${s.pts[ri][1]} MB</td>`).join('')}</tr>`).join('')}${
+      SHOWN_EXT.map((e, ei) => `<tr><td>${e[0]}, ${e[1]}${e[3] ? ' (published)' : ''}</td>${SERIES.map((s) => `<td>${s.ext[ei] ? `${s.ext[ei][0].toFixed(2)} dB, ${s.ext[ei][1]} MB` : '—'}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    }
+  })();
+
+
+  // Slide 44: LapisGS level switcher (click a row of the size table).
+  (function () {
+    const fig = document.getElementById('lapis-lod');
+    if (!fig) return;
+    const img = fig.querySelector('.lod-view img'), tag = fig.querySelector('.lod-size');
+    const rows = [...fig.querySelectorAll('tbody tr')];
+    rows.forEach((tr) => tr.addEventListener('click', () => {
+      const i = tr.dataset.lod, c = tr.children;
+      rows.forEach((r) => r.classList.toggle('on', r === tr));
+      img.src = `assets/related/lapisgs-lod${i}.jpg`;
+      img.alt = `LapisGS render at ${c[0].textContent}, ${c[3].textContent}`;
+      tag.textContent = `${c[0].textContent} \u00b7 ${c[3].textContent}`;
+    }));
+    // Preload the other levels so switching is instant.
+    [0, 1, 2].forEach((i) => { new Image().src = `assets/related/lapisgs-lod${i}.jpg`; });
+  })();
+
+  // Slide 48: GSVC. The demo video stacks splat centres (top) over the decoded frame (bottom); the toggle picks which half
+  // shows, so both views stay in sync.
+  (function () {
+    const view = document.getElementById('gsvc-view');
+    if (!view) return;
+    const btns = [...view.parentElement.querySelectorAll('.view-bar button')];
+    const v = view.querySelector('video');
+    btns.forEach((b) => b.addEventListener('click', () => {
+      view.dataset.half = b.dataset.half;
+      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      v.setAttribute('aria-label', b.dataset.half === 'top' ? 'Jockey: centres of the 9k Gaussians' : 'Jockey decoded from 9k Gaussians');
+    }));
+  })();
+
+  // Slide 49: P-GSVC three-layer wipe (YachtRide). One vertically stacked video (Layer 1/2/3, 1024x576 each) is drawn into a canvas,
+  // so the three panes never drift; two handles split the frame.
+  (function () {
+    const root = document.getElementById('pgsvc-tri');
+    if (!root) return;
+    const v = root.querySelector('video'), cv = root.querySelector('canvas'), ctx = cv.getContext('2d');
+    const bars = [...root.querySelectorAll('.tri-bar')], knobs = [...root.querySelectorAll('.tri-knob')];
+    const pane = root.querySelector('.tri');
+    const W = 1024, H = 576, cut = [1 / 3, 2 / 3];
+    const draw = () => {
+      if (v.readyState >= 2) {
+        const xs = [0, cut[0] * W, cut[1] * W, W];
+        for (let k = 0; k < 3; k++) {
+          const x0 = Math.round(xs[k]), w = Math.round(xs[k + 1]) - x0;
+          if (w > 0) ctx.drawImage(v, x0, k * H, w, H, x0, 0, w, H);
+        }
+      }
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+    let drag = -1;
+    const pos = (e) => { const r = pane.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+    const move = (e) => {
+      if (drag < 0) return;
+      const x = pos(e);
+      cut[drag] = drag === 0 ? Math.min(x, cut[1]) : Math.max(x, cut[0]);
+      const left = `${(cut[drag] * 100).toFixed(2)}%`;
+      bars[drag].style.left = left; knobs[drag].style.left = left;
+    };
+    pane.addEventListener('pointerdown', (e) => {
+      const x = pos(e);
+      drag = Math.abs(x - cut[0]) <= Math.abs(x - cut[1]) ? 0 : 1;
+      pane.setPointerCapture(e.pointerId); e.stopPropagation();
+      move(e);
+    });
+    pane.addEventListener('pointermove', move);
+    pane.addEventListener('pointerup', () => { drag = -1; });
+    pane.addEventListener('pointercancel', () => { drag = -1; });
+
+    // Play/pause, seek bar and time readout, same controls as the training video (slide 9).
+    const btn = root.querySelector('.play'), seek = root.querySelector('.seek'), time = root.querySelector('.time');
+    let scrubbing = false;
+    const paint = () => {
+      const d = v.duration || 0;
+      if (!scrubbing && d) seek.value = Math.round((v.currentTime / d) * 1000);
+      seek.style.setProperty('--fill', `${seek.value / 10}%`);
+      time.textContent = `${v.currentTime.toFixed(1)} / ${d.toFixed(1)} s`;
+    };
+    const state = () => { root.classList.toggle('paused', v.paused); btn.setAttribute('aria-label', v.paused ? 'Play' : 'Pause'); };
+    btn.addEventListener('click', () => { if (v.paused) v.play(); else v.pause(); });
+    v.addEventListener('play', state);
+    v.addEventListener('pause', state);
+    v.addEventListener('loadedmetadata', paint);
+    seek.addEventListener('pointerdown', () => { scrubbing = true; });
+    seek.addEventListener('pointerup', () => { scrubbing = false; });
+    seek.addEventListener('input', () => { if (v.duration) v.currentTime = (seek.value / 1000) * v.duration; paint(); });
+    (function loop() { if (!v.paused || scrubbing) paint(); requestAnimationFrame(loop); })();
+    state(); paint();
+  })();
+
+  // Slide 46: LapisGS | LiftGS on Playroom, same before/after slider as slides 31-32, with a level toggle.
+  // Size and SSIM per level as printed on the project page's renders.
+  (function () {
+    const root = document.getElementById('liftcmp');
+    if (!root) return;
+    const box = root.querySelector('.compare');
+    const L = box.querySelector('.left'), R = box.querySelector('.right');
+    const tagL = box.querySelector('[data-l]'), tagR = box.querySelector('[data-r]');
+    const btns = [...root.querySelectorAll('[data-levels] button')];
+    const stats = { lapis: [[264, 0.64], [464, 0.71], [643, 0.80], [822, 0.86]], lift: [[125, 0.89], [209, 0.91], [285, 0.91], [353, 0.91]] };
+    const fmt = ([mb, ssim]) => `<em>SSIM ${ssim.toFixed(2)}</em> &middot; ${mb} MB`;
+    const show = (l) => {
+      btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.l === String(l))));
+      L.src = `assets/related/liftcmp-lapis-l${l}.jpg?v=2`; L.alt = `LapisGS render of Playroom at L${l}`;
+      R.src = `assets/related/liftcmp-lift-l${l}.jpg?v=2`; R.alt = `LiftGS render of Playroom at L${l}`;
+      tagL.innerHTML = fmt(stats.lapis[l]); tagR.innerHTML = fmt(stats.lift[l]);
+    };
+    btns.forEach((b) => b.addEventListener('click', () => show(Number(b.dataset.l))));
+    const setSplit = (x) => box.style.setProperty('--split', `${Math.max(0, Math.min(100, x))}%`);
+    const fromEvent = (e) => { const r = box.getBoundingClientRect(); setSplit(((e.clientX - r.left) / r.width) * 100); };
+    box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); fromEvent(e); });
+    box.addEventListener('pointermove', (e) => { if (box.hasPointerCapture(e.pointerId)) fromEvent(e); });
+    box.tabIndex = 0;
+    box.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.stopPropagation(); e.preventDefault();
+      const cur = parseFloat(getComputedStyle(box).getPropertyValue('--split')) || 50;
+      setSplit(cur + (e.key === 'ArrowRight' ? 2 : -2));
+    });
+    show(0);
+    for (let l = 1; l < 4; l++) ['lapis', 'lift'].forEach((m) => { new Image().src = `assets/related/liftcmp-${m}-l${l}.jpg?v=2`; });
+  })();
+
+  // Slide 35: decoding time bars (seconds), mean of our scenes per dataset. S&P++: r6-d3, DB still r6 (xcnc4, jobs 1202320 / 1202312); HAC++: our runs (job 1200627); SOG: r1b-sog (xcnc4, job 1196086).
+  (function () {
+    const D = {"groups": [["Tanks & Temples", "Train, Truck", [3.58, 12.88, 19.56, 1.46]], ["Deep Blending", "Playroom, Dr Johnson", [9.34, 6.78, 10.73, 2.44]], ["Mip-NeRF360", "Bicycle, Garden, Bonsai", [9.33, 27.09, 51.4, 3.77]]], "series": [["S&P++", "#2a78d6"], ["HAC++ low rate", "#eb6834"], ["HAC++ high rate", "#1baf7a"], ["SOG (on Patch-only)", "#eda100"]]};
+    const root = document.getElementById('dec-chart');
+    if (!root) return;
+    const svg = root.querySelector('svg'), tip = root.querySelector('.rd-tip'), NS = 'http://www.w3.org/2000/svg';
+    const W = 1100, H = 380, M = { l: 64, r: 16, t: 24, b: 58 }, YMAX = 55;
+    const y = (v) => H - M.b - v / YMAX * (H - M.t - M.b);
+    const el = (tag, attrs, parent, text) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      parent.appendChild(e); return e;
+    };
+    const grid = el('g', { class: 'grid' }, svg), axis = el('g', { class: 'axis' }, svg);
+    for (let v = 0; v <= YMAX; v += 10) {
+      el('line', { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v) }, grid);
+      el('text', { x: M.l - 10, y: y(v) + 5, 'text-anchor': 'end' }, axis, v);
+    }
+    el('text', { class: 'title', 'text-anchor': 'middle', transform: `translate(16 ${(M.t + H - M.b) / 2}) rotate(-90)` }, axis, 'Decoding time (s)');
+    const gw = (W - M.l - M.r) / D.groups.length, bw = 64, gap = 4, nb = D.series.length;
+    D.groups.forEach(([name, sub, vals], gi) => {
+      const cx = M.l + gw * (gi + 0.5), x0 = cx - (nb * bw + (nb - 1) * gap) / 2;
+      vals.forEach((v, si) => {
+        const bx = x0 + si * (bw + gap), top = y(v), h = y(0) - top;
+        const r = el('path', { class: 'bar', fill: D.series[si][1],
+          d: `M${bx} ${y(0)}V${top + 4}Q${bx} ${top} ${bx + 4} ${top}H${bx + bw - 4}Q${bx + bw} ${top} ${bx + bw} ${top + 4}V${y(0)}Z` }, svg);
+        el('text', { class: 'val', x: bx + bw / 2, y: top - 7 }, svg, v.toFixed(1));
+        r.addEventListener('pointerenter', () => {
+          tip.innerHTML = `<b>${D.series[si][0]}</b> · ${name}<br><span class="m">${v.toFixed(2)} s</span>`;
+          tip.style.left = `${(bx + bw / 2) / W * 100}%`; tip.style.top = `${top / H * 100}%`; tip.hidden = false;
+        });
+        r.addEventListener('pointerleave', () => { tip.hidden = true; });
+      });
+      el('text', { class: 'grp', x: cx, y: H - M.b + 24, 'text-anchor': 'middle' }, axis, name);
+      el('text', { x: cx, y: H - M.b + 44, 'text-anchor': 'middle' }, axis, sub);
+    });
+    root.querySelector('.dec-legend').innerHTML = D.series.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
+  })();
+
+  // Slide 7 player: play/pause, seek bar, and time readout.
+  (function () {
+    const root = document.getElementById('training-player');
+    const video = root.querySelector('video');
+    const btn = root.querySelector('.play');
+    const seek = root.querySelector('.seek');
+    const time = root.querySelector('.time');
+    const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    let scrubbing = false;
+    function paint() {
+      const d = video.duration || 0;
+      if (!scrubbing && d) seek.value = Math.round((video.currentTime / d) * 1000);
+      seek.style.setProperty('--fill', `${seek.value / 10}%`);
+      time.textContent = `${fmt(video.currentTime)} / ${fmt(d)}`;
+    }
+    function state() {
+      root.classList.toggle('paused', video.paused);
+      btn.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+    }
+    const toggle = () => { if (video.paused) video.play(); else video.pause(); };
+    btn.addEventListener('click', toggle);
+    video.addEventListener('click', toggle);
+    video.addEventListener('play', state);
+    video.addEventListener('pause', state);
+    video.addEventListener('loadedmetadata', paint);
+    seek.addEventListener('pointerdown', () => { scrubbing = true; });
+    seek.addEventListener('pointerup', () => { scrubbing = false; });
+    seek.addEventListener('input', () => {
+      if (video.duration) video.currentTime = (seek.value / 1000) * video.duration;
+      paint();
+    });
+    (function loop() { if (!video.paused || scrubbing) paint(); requestAnimationFrame(loop); })();
+    state(); paint();
+  })();
+</script>
+<dialog class="toc" aria-labelledby="toc-title">
+  <div class="toc-head">
+    <h2 id="toc-title">Slides <kbd>T</kbd></h2>
+    <button type="button" class="toc-close" aria-label="Close">
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+    </button>
+  </div>
+  <ol></ol>
+</dialog>
+<script>
+  // Table of contents. Names come from data-toc, else the slide's heading; title slides are listed by their highlighted words.
+  (() => {
+    const dlg = document.querySelector('dialog.toc'), list = dlg.querySelector('ol'), btn = document.querySelector('.toc-btn');
+    if (new URLSearchParams(location.search).has('pdf')) btn.hidden = true;
+    const name = (s) => {
+      if (s.dataset.toc) return s.dataset.toc;
+      if (s.classList.contains('title-slide')) {
+        const hl = [...s.querySelectorAll('.hl')].map((e) => e.textContent.trim()).join(' ');
+        return hl ? hl[0].toUpperCase() + hl.slice(1) : 'Title';
+      }
+      const h = s.querySelector('h1, h2, h3');
+      return h ? h.textContent.trim().replace(/\s+/g, ' ') : 'Slide';
+    };
+    const build = () => {
+      list.replaceChildren(...Reveal.getSlides().map((s, i) => {
+        const li = document.createElement('li'), a = document.createElement('a');
+        if (s.classList.contains('title-slide')) li.className = 'part';
+        a.href = '#'; a.dataset.i = i;
+        a.innerHTML = '<span class="n"></span><span class="t"></span>';
+        a.querySelector('.n').textContent = i + 1; a.querySelector('.t').textContent = name(s);
+        li.append(a); return li;
+      }));
+    };
+    let keyboard;
+    const open = () => {
+      if (!list.children.length) build();
+      const cur = Reveal.getSlides().indexOf(Reveal.getCurrentSlide());
+      list.querySelectorAll('a').forEach((a) => a.setAttribute('aria-current', +a.dataset.i === cur));
+      keyboard = Reveal.getConfig().keyboard; Reveal.configure({ keyboard: false });
+      dlg.showModal();
+      const here = list.querySelector('a[aria-current="true"]');
+      if (here) { here.scrollIntoView({ block: 'center' }); here.focus(); }
+    };
+    dlg.addEventListener('close', () => Reveal.configure({ keyboard }));
+    btn.addEventListener('click', open);
+    dlg.querySelector('.toc-close').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    list.addEventListener('click', (e) => {
+      const a = e.target.closest('a'); if (!a) return;
+      e.preventDefault(); dlg.close();
+      const s = Reveal.getSlides()[+a.dataset.i]; const { h, v } = Reveal.getIndices(s); Reveal.slide(h, v);
+    });
+    list.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const as = [...list.querySelectorAll('a')], k = as.indexOf(document.activeElement);
+      const next = as[Math.max(0, Math.min(as.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) { e.preventDefault(); next.focus(); }
+    });
+    Reveal.addKeyBinding({ keyCode: 84, key: 'T', description: 'Table of contents' }, open);
+  })();
+</script>
+</body>
+</html>
