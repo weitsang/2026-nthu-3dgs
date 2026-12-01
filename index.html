@@ -1097,7 +1097,7 @@
       </div>
     </section>
 
-    <!-- 16: Playroom trained with r6, Sketch + Patch / Sketch only / Patch only -->
+    <!-- 16: Playroom trained with r6-d3 (polynomial degree at most 3), Sketch + Patch / Sketch only / Patch only -->
     <section id="layers-slide" data-toc="Playroom: Sketch + Patch">
       <div class="viewer layers-viewer" id="layers-viewer">
         <canvas data-prevent-swipe role="img" aria-label="Playroom, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
@@ -1105,15 +1105,15 @@
           <span class="scene-name">Playroom</span>
           <div class="toggle" role="group" aria-label="Layers">
             <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n">2,546,116</span></button>
-            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n">1,876,188</span></button>
-            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n">669,928</span></button>
+            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n">1,864,810</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n">681,306</span></button>
           </div>
           <span data-status data-loaded="">Not loaded</span>
         </div>
       </div>
     </section>
 
-    <!-- 17: Truck trained with r6, Sketch + Patch / Sketch only / Patch only -->
+    <!-- 17: Truck trained with r6-d3 (polynomial degree at most 3), Sketch + Patch / Sketch only / Patch only -->
     <section id="truck-layers-slide" data-toc="Truck: Sketch + Patch">
       <div class="viewer layers-viewer" id="truck-layers-viewer">
         <canvas data-prevent-swipe role="img" aria-label="Truck, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
@@ -1121,8 +1121,8 @@
           <span class="scene-name">Truck</span>
           <div class="toggle" role="group" aria-label="Layers">
             <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n">2,541,226</span></button>
-            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n">1,328,497</span></button>
-            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n">1,212,729</span></button>
+            <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n">1,324,238</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n">1,216,988</span></button>
           </div>
           <span data-status data-loaded="">Not loaded</span>
         </div>
@@ -1370,7 +1370,7 @@
          over RGB, opacity, scale shared over axes, quaternion real and imaginary parts) with 8-bit indices. Gaussians sorted
          along a 30-bit Morton (Z-order) curve, one plane per attribute (positions as byte planes), body LZMA preset 9 extreme.
          Escapes (quantize.escape_outliers: true, limits ESCAPE_LIMITS in patch_codec.py) store exact float16 colour, opacity, scale,
-         rotation; counts from the r6-16 run logs. Playroom r1b-16: 12.9 B/Gaussian. -->
+         rotation; counts from the r6-16-d3 summary.json (n_patch_escaped; fp16-continue 20261126-100411_fp16_continue_d3_5141837). Playroom r1b-16: 12.9 B/Gaussian. -->
     <section class="content draco-slide patch-codec-slide">
       <h2>Compressing the Patch</h2>
       <div class="body">
@@ -1391,7 +1391,7 @@
                 </tbody>
               </table>
             </li>
-            <li><b>Escapes</b>: badly fitted Gaussians store their 11 values as 16-bit floats <span class="aside">(0.4%)</span></li>
+            <li><b>Escapes</b>: badly fitted Gaussians store their 11 values as 16-bit floats <span class="aside">(0.5%)</span></li>
             <li>Sorted in <b>Z-order</b>, one plane per attribute, then <b>LZMA</b></li>
           </ul>
           </div>
@@ -1426,15 +1426,16 @@
                 <text class="cap" x="140" y="88">long repeats</text>
               </g>
             </svg>
-            <p class="calc-note">Escape: a codebook value off by more than 20% in scale, 0.05 in opacity or color, or 10&deg; in rotation. Playroom: 2,683 of 669,928 Patches; Truck: 5,402 of 1,212,729.</p>
+            <p class="calc-note">Escape: a codebook value off by more than 20% in scale, 0.05 in opacity or color, or 10&deg; in rotation. Playroom: 3,144 of 681,306 Patches; Truck: 6,147 of 1,216,988.</p>
           </figure>
         </div>
       </div>
     </section>
 
-    <!-- 31: Left r1b-16 (no Sketch&Patch, every Gaussian fp16), right r6-16 (Sketch&Patch, Patch fp16).
-         Renders and metrics: fp16-continue cohort 20261123-075643_fp16_continue_94f1b7e,
-         re-rendered by slide-renders/20261123-144419_fp16_compare_c2d39e9. -->
+    <!-- 31: Left r1b-16 (no Sketch&Patch, every Gaussian fp16), right r6-16-d3 (Sketch&Patch, Patch fp16, polynomial degree at most 3).
+         r1b-16: fp16-continue cohort 20261123-075643_fp16_continue_94f1b7e, re-rendered by slide-renders/20261123-144419_fp16_compare_c2d39e9.
+         r6-16-d3: fp16-continue 20261126-100411_fp16_continue_d3_5141837, re-rendered by slide-renders/20261201-161838_nthu_d3_5141837
+         (job 1239316). Views re-picked by the rule in the script (best / worst left view, smallest / largest gap). -->
     <section class="content patch-slide" id="patch-slide">
       <h2>All Gaussians vs. Patches in 16-bit</h2>
       <div class="compare-wrap" id="fp16-compare">
@@ -1457,9 +1458,9 @@
       </div>
     </section>
 
-    <!-- 32: same views, left r6 (Patch positions float32), right r6-16 (Patch positions float16, 30K more iterations).
-         r6 = playroom job 1178933, truck job 1180003; r6 images re-rendered from their scene.spp by
-         slide-renders/20261124-075824_r6_views (job 1189383, reproduces recorded per-view PSNR exactly). -->
+    <!-- 32: left r6-d3 (Patch positions float32), right r6-16-d3 (Patch positions float16, 30K more iterations); polynomial degree at most 3.
+         r6-d3 = db-ablation 20261126-062217_db_ablation_playroom_d3_7504e93, scene-ablation 20261126-062210_scene_ablation_truck_d3_r6_rerun_7504e93;
+         both rows re-rendered from their scene.spp by slide-renders/20261201-161838_nthu_d3_5141837 (job 1239316, reproduces recorded per-view PSNR). -->
     <section class="content patch-slide" id="patch16-slide">
       <h2>Sketch & Patch, 32-bit vs. 16-bit Positions</h2>
       <div class="compare-wrap" id="r6-compare">
@@ -1484,7 +1485,7 @@
 
     <!-- 33: PSNR vs size (log) for six scenes (Bonsai on slide 34), one line per scene through the rows in table order.
          Data: sketch-patch-tutorial/reproduction/upstream/SUMMARY-TABLE.md (compiled 2026-11-24), all rows except
-         "r6-16 Patch only". PSNR = Quantized PSNR on the test views; Size in MB (10^6 B).
+         "r6-16 Patch only", with the d3 rows (r4-d3, r5-d3, r6-d3, r6-16-d3: polynomial degree at most 3) in place of r4, r5, r6, r6-16. PSNR = Quantized PSNR on the test views; Size in MB (10^6 B).
          First point (original 3DGS) re-sized at 59 floats = 236 B per Gaussian (no normals), as on slide 10; the table lists 248 B.
          SOG markers: our run, SOG 5f2b360 jxl_quant applied post hoc to each r1b SH0 model (one PLAS sort, no smoothness
          training), sketch-patch-tutorial/experiments/sog-eval/20261124-134735_sog_eval_23070dd (job 1190747, code 23070dd):
@@ -1555,13 +1556,12 @@
 
     <!-- 35: decoding time, bitstream to Gaussians (no rendering), grouped by dataset. Dataset bar = mean of our scenes in it.
          S&P++ and SOG are both timed on the same CPU, 8 cores of a Xeon E5-2620 v3 (xcnc4), to be fair to SOG (user, 2026-11-26).
-         S&P++ = degree-3 r6 streams (r6-d3), spp.decode.decode_bitstream (optimization-checkouts/5141837), best of 3 after a warm-up
-         (tools/r6d3-decode-time.py, job 1202320): bicycle 13.11, garden 12.16, bonsai 2.72, train 2.01, truck 5.14 s
-         (streams: scene-ablation/*_d3_r6_rerun_7504e93, train *_d3_ada4f5c). Playroom and Dr Johnson r6-d3 were still training,
-         so Deep Blending uses the degree-10 r6 streams timed the same way on xcnc4 (tools/r6-decode-time.py, job 1202312, cancelled
-         after its r6 rows): playroom 7.65, drjohnson 11.02 s. On the same scenes r6-d3 decodes 25-35% faster than r6.
-         Replace the Deep Blending bar once db-ablation/20261126-062217_db_ablation_playroom_d3_7504e93 and
-         20261126-062225_db_ablation_drjohnson_d3_7504e93 finish.
+         S&P++ = degree-3 r6 streams (r6-d3) of all seven scenes, spp.decode.decode_bitstream (optimization-checkouts/5141837), best of 3 after a
+         warm-up, tools/r6d3-decode-time.py unchanged, run as slide-renders/20261201-161838_nthu_d3_5141837 (job 1239320, xcnc4, 2026-12-01):
+         bicycle 13.62, garden 12.71, bonsai 2.71, train 2.02, truck 5.31, playroom 5.27, drjohnson 8.14 s
+         (streams: scene-ablation/*_d3_r6_rerun_7504e93, train *_d3_ada4f5c, db-ablation/*_d3_7504e93). The first five reproduce job 1202320
+         within 5% (13.11, 12.16, 2.72, 2.01, 5.14 s); 1202320 skipped playroom and drjohnson (still training), whose bar used the
+         degree-10 r6 streams (job 1202312: 7.65, 11.02 s) until this run.
          Previous bar: r6-16 streams, decoder 24f7f07, median of 3 on xgpi12 (AMD EPYC 9334), job 1195854: bicycle 10.79,
          garden 11.14, bonsai 2.08, train 1.57, truck 3.68, playroom 5.10, drjohnson 6.60 s.
          SOG: no published decoding time (paper, README, HAC++, compression survey checked 2026-11-24). Bar = SOG jxl_quant applied
@@ -1584,7 +1584,7 @@
             <svg viewBox="0 0 1100 380" role="img" aria-label="Decoding time in seconds for S&amp;P++, HAC++ at two rates and SOG, on Tanks and Temples, Deep Blending and Mip-NeRF360"></svg>
             <div class="rd-tip" hidden></div>
           </div>
-          <p class="calc-note">Time to decode the bitstream into Gaussians, without rendering. Mean of our scenes per dataset. S&amp;P++ and SOG run on the same CPU (8 cores of a Xeon E5-2620 v3). S&amp;P++: our degree-3 streams, Python decoder, best of 3 runs (Deep Blending: degree-10 streams until its degree-3 runs finish). SOG: no published time; we applied SOG to Patch-only models and timed our Python decoder for it. HAC++: the official code, timed on an H100 slice, decoding to anchors (Gaussians are then made from the anchors at render time).</p>
+          <p class="calc-note">Time to decode the bitstream into Gaussians, without rendering. Mean of our scenes per dataset. S&amp;P++ and SOG run on the same CPU (8 cores of a Xeon E5-2620 v3). S&amp;P++: our degree-3 streams, Python decoder, best of 3 runs. SOG: no published time; we applied SOG to Patch-only models and timed our Python decoder for it. HAC++: the official code, timed on an H100 slice, decoding to anchors (Gaussians are then made from the anchors at render time).</p>
         </div>
       </div>
     </section>
@@ -1638,33 +1638,34 @@
       </div>
     </section>
 
-    <!-- 35: the money shot, Playroom r6-16 (f1, all Patches); Avg. PSNR = result.json psnr_quantized (29.661): Sketch + Patch / Sketch only / Patch only, with stored sizes.
-         Model and sizes: decoded from the run's scene.spp once fp16-factor job 1185650 finishes. -->
+    <!-- 35: the money shot, Playroom r6-16-d3 (f1, all Patches; fp16-continue 20261126-100411_fp16_continue_d3_5141837); Avg. PSNR = result.json
+         psnr_quantized (29.683): Sketch + Patch / Sketch only / Patch only, with stored sizes. Model and sizes: decoded from the run's scene.spp
+         by slide-renders/20261201-161838_nthu_d3_5141837 (job 1239315). Patch-only PSNR (28.554 / Truck 23.179): slide-renders/20261201-163129_nthu_d3_patchonly_5141837 (job 1239376). -->
     <section id="money-slide" data-toc="Playroom: size and PSNR by layer">
       <div class="viewer layers-viewer" id="money-viewer">
         <canvas data-prevent-swipe role="img" aria-label="Playroom with all Patches, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
         <div class="viewer-bar">
           <span class="scene-name">Playroom</span>
           <div class="toggle" role="group" aria-label="Layers">
-            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n" data-size="both">— MB</span> <span class="n psnr">· 29.66 dB</span></button>
+            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n" data-size="both">— MB</span> <span class="n psnr">· 29.68 dB</span></button>
             <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n" data-size="sketch">— MB</span></button>
-            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n" data-size="patch">— MB</span> <span class="n psnr">· 28.40 dB</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n" data-size="patch">— MB</span> <span class="n psnr">· 28.55 dB</span></button>
           </div>
           <span data-status data-loaded="avg. PSNR" title="Average PSNR on the test views after quantization. Sketch + Patch: from each training run. Patch only: from our Patch-only evaluation.">Not loaded</span>
         </div>
       </div>
     </section>
 
-    <!-- 36: the money shot, Truck r6-16 (f1, all Patches); as slide 35. Avg. PSNR = result.json psnr_quantized (24.547). -->
+    <!-- 36: the money shot, Truck r6-16-d3 (f1, all Patches); as slide 35. Avg. PSNR = result.json psnr_quantized (24.515). -->
     <section id="truck-money-slide" data-toc="Truck: size and PSNR by layer">
       <div class="viewer layers-viewer" id="truck-money-viewer">
         <canvas data-prevent-swipe role="img" aria-label="Truck with all Patches, Sketch and Patch layers; drag to orbit, scroll to zoom, Q W E A S D to move, double-click or 0 to reset"></canvas>
         <div class="viewer-bar">
           <span class="scene-name">Truck</span>
           <div class="toggle" role="group" aria-label="Layers">
-            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n" data-size="both">— MB</span> <span class="n psnr">· 24.55 dB</span></button>
+            <button type="button" data-mode="both" aria-pressed="true">Sketch + Patch <span class="n" data-size="both">— MB</span> <span class="n psnr">· 24.52 dB</span></button>
             <button type="button" data-mode="sketch" aria-pressed="false">Sketch only <span class="n" data-size="sketch">— MB</span></button>
-            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n" data-size="patch">— MB</span> <span class="n psnr">· 23.02 dB</span></button>
+            <button type="button" data-mode="patch" aria-pressed="false">Patch only <span class="n" data-size="patch">— MB</span> <span class="n psnr">· 23.18 dB</span></button>
           </div>
           <span data-status data-loaded="avg. PSNR" title="Average PSNR on the test views after quantization. Sketch + Patch: from each training run. Patch only: from our Patch-only evaluation.">Not loaded</span>
         </div>
@@ -1757,11 +1758,12 @@
       </div>
     </section>
 
-    <!-- 39: progressive decoding, Patch first. Playroom r6-16 (fp16-continue 20261123-075643_fp16_continue_94f1b7e, decoded scene.spp, 29.661 dB):
-         669,928 Patches by Global Significance (computed on r6-16, as slide 39), then 1,876,188 Sketch Gaussians: 1,651 clusters by the
-         sum of their members' significance, members by significance. Same 56 B per Gaussian, same 60 s, so the x axis matches slide 39.
-         PSNR at 28 prefixes incl. the Patch/Sketch boundary (28.397 = patch-only-eval's 28.40); full prefix reproduces the recorded per-view PSNR
-         within 0.002 dB (slide-renders/20261125-074457_progressive_r6_16_patch_first, job 1195430). Orange: slide 39's r1b curve. -->
+    <!-- 42: progressive decoding, Patch first. Playroom r6-16-d3 (polynomial degree at most 3; fp16-continue 20261126-100411_fp16_continue_d3_5141837,
+         decoded scene.spp, 29.683 dB): 681,306 Patches by Global Significance (computed on r6-16-d3, as slide 41), then 1,864,810 Sketch Gaussians:
+         1,651 clusters by the sum of their members' significance, members by significance. Same 56 B per Gaussian, same 60 s, so the x axis matches
+         slide 41. PSNR at 28 prefixes incl. the Patch/Sketch boundary (28.55 dB); full prefix reproduces the recorded per-view PSNR within 0.008 dB
+         (slide-renders/20261201-161838_nthu_d3_5141837, progressive_sp.py, job 1239317). Orange: slide 41's r1b curve.
+         Replaced the degree-10 r6-16 curve (slide-renders/20261125-074457_progressive_r6_16_patch_first) on 2026-12-01. -->
     <section id="progressive-sp-slide">
       <div class="prog" id="prog-sp-viewer">
         <div class="prog-main player paused">
@@ -1790,10 +1792,10 @@
       </div>
     </section>
 
-    <!-- 40: the two progressive orders after the same 190,959 Gaussians (7.5%, 4.5 s into the 60 s stream): the measured point with the
-         largest mean PSNR gap (slide 39 r1b global order 24.23 dB, slide 40 r6-16 Patch first 26.41 dB). Views: the two test views with the
-         largest per-view gap (00001 +3.59 dB, 00011 +3.52 dB). Renders: slide-renders/20261125-081459_progressive_compare (job 1195483), which
-         reproduces both recorded means within 0.01 dB; JPEG q95 in assets/fp16/playroom-NN-prog-{r1b,sp}.jpg. -->
+    <!-- 43: the two progressive orders after the same 190,959 Gaussians (7.5%, 4.5 s into the 60 s stream): the measured point with the
+         largest mean PSNR gap (slide 41 r1b global order 24.23 dB, slide 42 r6-16-d3 Patch first 26.46 dB). Views: the two test views with the
+         largest per-view gap (00001 +3.68 dB, 00025 +3.57 dB). Renders: slide-renders/20261201-161838_nthu_d3_5141837 (compare.py, job 1239317),
+         which reproduces both recorded means within 0.01 dB; JPEG q95 in assets/fp16/playroom-NN-prog-{r1b,sp-d3}.jpg. -->
     <section class="content patch-slide" id="prog-compare-slide">
       <h2>After 4.5 Seconds: 191 k Gaussians</h2>
       <div class="compare-wrap" id="prog-compare">
@@ -2116,7 +2118,7 @@
     const progCtl = prog && progressiveController(prog, document.getElementById('prog-viewer'));
     const progSp = window.initProgressiveSpViewer(document.getElementById('prog-sp-viewer'));
     const progSpCtl = progSp && progressiveController(progSp, document.getElementById('prog-sp-viewer'), {
-      curve: SP_CURVE, compare: R1B_CURVE, boundary: { n: 669928, label: 'Sketch from here' },
+      curve: SP_CURVE, compare: R1B_CURVE, boundary: { n: 681306, label: 'Sketch from here' },
     });
     window.deckProgress = { progressive: progCtl, progressiveSp: progSpCtl };
     const lazy = [[playroom, 'playroom-slide'], [truck, 'truck-slide'], [layers, 'layers-slide'], [truckLayers, 'truck-layers-slide'],
@@ -2145,10 +2147,7 @@
       [190959, 24.23], [254612, 25.73], [381917, 27.77], [509223, 28.84], [636529, 29.39], [763835, 29.65], [891141, 29.77],
       [1018446, 29.84], [1145752, 29.88], [1273058, 29.89], [1400364, 29.9], [1527670, 29.89], [1654975, 29.89], [1782281, 29.89],
       [1909587, 29.89], [2036893, 29.89], [2164199, 29.89], [2291504, 29.89], [2418810, 29.89], [2546116, 29.89]];
-  const SP_CURVE = [[2546, 10.14], [5092, 11.76], [12731, 14.95], [25461, 17.35], [50922, 19.9], [76383, 21.7], [127306, 24.28],
-    [190959, 26.41], [254612, 27.61], [381917, 28.4], [509223, 28.45], [636529, 28.4], [669928, 28.4], [763835, 28.56], [891141, 28.7],
-    [1018446, 28.82], [1145752, 28.91], [1273058, 29.01], [1400364, 29.11], [1527670, 29.19], [1654975, 29.28], [1782281, 29.36],
-    [1909587, 29.42], [2036893, 29.49], [2164199, 29.55], [2291504, 29.6], [2418810, 29.64], [2546116, 29.66]];
+  const SP_CURVE = [[2546, 10.23], [5092, 11.77], [12731, 14.8], [25461, 17.41], [50922, 19.94], [76383, 21.71], [127306, 24.27], [190959, 26.46], [254612, 27.72], [381917, 28.54], [509223, 28.62], [636529, 28.55], [681306, 28.55], [763835, 28.67], [891141, 28.78], [1018446, 28.88], [1145752, 29.0], [1273058, 29.08], [1400364, 29.16], [1527670, 29.24], [1654975, 29.32], [1782281, 29.4], [1909587, 29.47], [2036893, 29.54], [2164199, 29.58], [2291504, 29.63], [2418810, 29.67], [2546116, 29.68]];
   function progressiveController(viewer, root, opts = {}) {
     const N = 2546116, T = 60;
     const CURVE = opts.curve || R1B_CURVE;
@@ -2304,7 +2303,7 @@
   const R6_16 = {
     playroom: { bytes: 14471769, psnr: [30.32, 23.40, 30.08, 30.56] },
     truck: { bytes: 20237117, psnr: [26.32, 25.51, 25.04, 25.05] },
-  };
+  };   // degree-10 r6-16; used only by the hidden fp16-factor placeholders below
   const VIEWS = { playroom: [0, 9, 18, 28], truck: [0, 10, 20, 31] };
   const AR = { playroom: 1264 / 832, truck: 979 / 546 };
   const pair = (left, right = R6_16) => Object.fromEntries(Object.keys(left).map((s) => [s, {
@@ -2315,20 +2314,21 @@
   // Views per scene, in order: best and worst test view of the left row, then smallest and largest |left - right| gap
   // (per-view PSNR from each row's eval_decoded/per_view.json; no ties, so no average-view replacements).
   const views = (bytesL, bytesR, v) => ({ left: { bytes: bytesL }, right: { bytes: bytesR }, views: v });
-  // Slide 31: r1b-16 (every Gaussian fp16) vs r6-16.
-  compareSlider('fp16-compare', ['r1b-16', 'r6-16'], {
-    playroom: { ar: AR.playroom, ...views(32728714, 14471769, [[5, 35.49, 35.25], [9, 23.25, 23.40], [18, 30.10, 30.08], [23, 27.38, 28.73]]) },
-    truck: { ar: AR.truck, ...views(33701922, 20237117, [[0, 26.57, 26.32], [27, 21.61, 21.68], [10, 25.53, 25.51], [29, 23.78, 23.12]]) },
+  // Slide 31: r1b-16 (every Gaussian fp16) vs r6-16-d3 (polynomial degree at most 3). r6-16-d3 per-view PSNR and renders:
+  // slide-renders/20261201-161838_nthu_d3_5141837 (job 1239316, reproduces the recorded per-view PSNR); r1b-16 as before.
+  compareSlider('fp16-compare', ['r1b-16', 'r6-16-d3'], {
+    playroom: { ar: AR.playroom, ...views(32728714, 14555723, [[5, 35.49, 35.22], [9, 23.25, 23.29], [27, 30.29, 30.30], [23, 27.38, 28.27]]) },
+    truck: { ar: AR.truck, ...views(33701922, 20229399, [[0, 26.57, 26.34], [27, 21.61, 21.58], [14, 24.15, 24.08], [10, 25.53, 24.48]]) },
   });
-  // Slide 32: r6 (float32 Patch positions) vs r6-16.
-  compareSlider('r6-compare', ['r6', 'r6-16'], {
-    playroom: { ar: AR.playroom, ...views(17834384, 14471769, [[5, 35.60, 35.25], [9, 23.46, 23.40], [14, 26.50, 26.50], [4, 32.94, 31.61]]) },
-    truck: { ar: AR.truck, ...views(26178392, 20237117, [[0, 26.14, 26.32], [27, 21.53, 21.68], [16, 24.47, 24.47], [10, 25.02, 25.51]]) },
+  // Slide 32: r6-d3 (float32 Patch positions) vs r6-16-d3; same job.
+  compareSlider('r6-compare', ['r6-d3', 'r6-16-d3'], {
+    playroom: { ar: AR.playroom, ...views(17935934, 14555723, [[5, 35.35, 35.22], [9, 23.26, 23.29], [24, 26.27, 26.27], [4, 32.98, 32.34]]) },
+    truck: { ar: AR.truck, ...views(26180806, 20229399, [[0, 26.14, 26.34], [27, 21.47, 21.58], [18, 24.60, 24.60], [10, 25.02, 24.48]]) },
   });
-  // Slide 39: both progressive orders after 190,959 Gaussians; views with the largest per-view gap.
-  compareSlider('prog-compare', ['prog-r1b', 'prog-sp'], {
-    playroom: { ar: AR.playroom, left: { note: 'mean 24.23 dB' }, right: { note: 'mean 26.41 dB' },
-      views: [[1, 22.78, 26.37], [11, 18.63, 22.15]] },
+  // Slide 43: both progressive orders after 190,959 Gaussians (r6-16-d3 Patch first); views with the largest per-view gap.
+  compareSlider('prog-compare', ['prog-r1b', 'prog-sp-d3'], {
+    playroom: { ar: AR.playroom, left: { note: 'mean 24.23 dB' }, right: { note: 'mean 26.46 dB' },
+      views: [[1, 22.78, 26.45], [25, 23.46, 27.02]] },
   });
   // Hidden slides (placeholders until the fp16-factor runs finish): r6-16 vs the Patch pruned to 25% and 6.25%.
   compareSlider('f4-compare', ['r6-16', 'r6-16-f4'], pair(R6_16, PENDING));
@@ -2338,11 +2338,12 @@
   // Slides 33-34: PSNR vs log size. Rows in SUMMARY-TABLE.md order; hover a point for its row, legend toggles a scene.
   // Both slides use the same axes; slide 34 holds Bonsai alone.
   (function () {
-    // Table rows: Original 3DGS (SH3), SH0 only (r1b retrained, uncompressed), r1b-16, r4, r5, r6, r6-16.
+    // Table rows: Original 3DGS (SH3), SH0 only (r1b retrained, uncompressed), r1b-16, then the max-degree-3 rows r4-d3, r5-d3, r6-d3, r6-16-d3
+    // (SUMMARY-TABLE.md d3 rows, added 2026-11-26; they replaced the degree-10 r4 to r6-16 rows on 2026-12-01).
     // Sketch shares (Gaussians): r4 is not targeted, 16-23% on the scenes checked; r5 targets 50%; r6 targets 75%, the most the search reaches ("max Sketch").
     const ROWS = ["Original 3DGS", "Base color only, uncompressed", "No Sketch (all Patches), 16-bit positions", "Sketch & Patch, ~20% Sketch", "Sketch & Patch, 50% Sketch", "Sketch & Patch, max Sketch", "Sketch & Patch, max Sketch, 16-bit positions"];
     // ext: our SOG on r1b (sog-eval 20261124-134735, quantized PSNR, total SOG file MB), then our HAC++ low/high runs (hac-plus hacpp-seven-scenes-sm90-r1: HAC++'s own PSNR, bitstream file MB), in EXT order.
-    const ALL = [{"name": "Garden", "color": "#2a78d6", "pts": [[27.31, 1377.0], [27.0, 326.7], [26.98, 76.2], [26.89, 91.8], [26.66, 63.3], [26.43, 47.7], [26.45, 37.9]], "ext": [[26.26, 55.64], [27.18, 12.47], [27.49, 27.35]]}, {"name": "Train", "color": "#eb6834", "pts": [[21.79, 242.3], [21.47, 57.5], [21.57, 14.2], [21.47, 14.7], [21.25, 11.7], [21.25, 9.2], [21.26, 7.4]], "ext": [[20.66, 9.6], [22.38, 4.72], [22.6, 7.78]]}, {"name": "Truck", "color": "#1baf7a", "lbl": [-4, -16], "pts": [[24.99, 599.7], [24.79, 142.3], [24.84, 33.7], [24.68, 38.0], [24.5, 27.1], [24.48, 26.2], [24.55, 20.2]], "ext": [[23.88, 23.75], [25.95, 5.72], [26.01, 9.76]]}, {"name": "Playroom", "color": "#eda100", "pts": [[30.07, 600.9], [29.89, 142.6], [29.71, 32.7], [29.79, 38.7], [29.82, 27.4], [29.87, 17.8], [29.66, 14.5]], "ext": [[29.16, 23.31], [30.54, 2.16], [30.62, 4.2]]}, {"name": "Dr Johnson", "color": "#e87ba4", "pts": [[28.98, 803.6], [29.02, 190.7], [28.89, 44.4], [28.95, 53.4], [28.9, 36.7], [28.85, 22.9], [28.78, 18.7]], "ext": [[28.52, 30.77], [29.56, 3.22], [29.79, 6.09]]}, {"name": "Bicycle", "color": "#8f5bd6", "pts": [[25.19, 1447.1], [24.5, 343.4], [24.45, 81.7], [24.3, 96.9], [23.91, 66.2], [23.72, 56.5], [23.7, 44.4]], "ext": [[23.58, 57.37], [25.05, 14.2], [25.09, 32.8]]}, {"name": "Bonsai", "color": "#8a5a2b", "pts": [[32.05, 293.8], [31.04, 69.7], [31.12, 16.2], [30.66, 18.7], [29.98, 13.7], [29.44, 10.4], [29.48, 8.4]], "ext": [[29.85, 11.57], [32.29, 5.2], [32.79, 11.2]]}];
+    const ALL = [{"name": "Garden", "color": "#2a78d6", "pts": [[27.31, 1377.0], [27.0, 326.7], [26.98, 76.2], [26.85, 87.9], [26.7, 63.0], [26.43, 48.1], [26.44, 38.2]], "ext": [[26.26, 55.64], [27.18, 12.47], [27.49, 27.35]]}, {"name": "Train", "color": "#eb6834", "pts": [[21.79, 242.3], [21.47, 57.5], [21.57, 14.2], [21.4, 15.2], [21.25, 11.8], [21.28, 9.4], [21.3, 7.5]], "ext": [[20.66, 9.6], [22.38, 4.72], [22.6, 7.78]]}, {"name": "Truck", "color": "#1baf7a", "lbl": [-4, -16], "pts": [[24.99, 599.7], [24.79, 142.3], [24.84, 33.7], [24.71, 38.5], [24.49, 27.0], [24.45, 26.2], [24.52, 20.2]], "ext": [[23.88, 23.75], [25.95, 5.72], [26.01, 9.76]]}, {"name": "Playroom", "color": "#eda100", "pts": [[30.07, 600.9], [29.89, 142.6], [29.71, 32.7], [29.83, 39.2], [29.86, 27.4], [29.86, 17.9], [29.68, 14.6]], "ext": [[29.16, 23.31], [30.54, 2.16], [30.62, 4.2]]}, {"name": "Dr Johnson", "color": "#e87ba4", "pts": [[28.98, 803.6], [29.02, 190.7], [28.89, 44.4], [29.02, 52.0], [28.79, 37.0], [28.84, 23.0], [28.77, 18.8]], "ext": [[28.52, 30.77], [29.56, 3.22], [29.79, 6.09]]}, {"name": "Bicycle", "color": "#8f5bd6", "pts": [[25.19, 1447.1], [24.5, 343.4], [24.45, 81.7], [24.26, 92.5], [23.9, 66.4], [23.71, 56.8], [23.62, 44.7]], "ext": [[23.58, 57.37], [25.05, 14.2], [25.09, 32.8]]}, {"name": "Bonsai", "color": "#8a5a2b", "pts": [[32.05, 293.8], [31.04, 69.7], [31.12, 16.2], [30.74, 19.5], [30.21, 13.7], [29.46, 10.5], [29.59, 8.4]], "ext": [[29.85, 11.57], [32.29, 5.2], [32.79, 11.2]]}];
     const EXT = [['SOG', 'on Patch-only', 'sq', false], ['HAC++', 'low rate', 'tri', false], ['HAC++', 'high rate', 'tri', false]];
     // Slide 33 is built up over three copies: baselines (rows 0-2), then Sketch & Patch (rows 3-6), then SOG and HAC++.
     const notBonsai = ALL.filter((t) => t.name !== 'Bonsai');
@@ -2570,9 +2571,9 @@
     for (let l = 1; l < 4; l++) ['lapis', 'lift'].forEach((m) => { new Image().src = `assets/related/liftcmp-${m}-l${l}.jpg?v=2`; });
   })();
 
-  // Slide 35: decoding time bars (seconds), mean of our scenes per dataset. S&P++: r6-d3, DB still r6 (xcnc4, jobs 1202320 / 1202312); HAC++: our runs (job 1200627); SOG: r1b-sog (xcnc4, job 1196086).
+  // Slide 37: decoding time bars (seconds), mean of our scenes per dataset. S&P++: r6-d3, all seven scenes (xcnc4, job 1239320); HAC++: our runs (job 1200627); SOG: r1b-sog (xcnc4, job 1196086).
   (function () {
-    const D = {"groups": [["Tanks & Temples", "Train, Truck", [3.58, 12.88, 19.56, 1.46]], ["Deep Blending", "Playroom, Dr Johnson", [9.34, 6.78, 10.73, 2.44]], ["Mip-NeRF360", "Bicycle, Garden, Bonsai", [9.33, 27.09, 51.4, 3.77]]], "series": [["S&P++", "#2a78d6"], ["HAC++ low rate", "#eb6834"], ["HAC++ high rate", "#1baf7a"], ["SOG (on Patch-only)", "#eda100"]]};
+    const D = {"groups": [["Tanks & Temples", "Train, Truck", [3.66, 12.88, 19.56, 1.46]], ["Deep Blending", "Playroom, Dr Johnson", [6.7, 6.78, 10.73, 2.44]], ["Mip-NeRF360", "Bicycle, Garden, Bonsai", [9.68, 27.09, 51.4, 3.77]]], "series": [["S&P++", "#2a78d6"], ["HAC++ low rate", "#eb6834"], ["HAC++ high rate", "#1baf7a"], ["SOG (on Patch-only)", "#eda100"]]};
     const root = document.getElementById('dec-chart');
     if (!root) return;
     const svg = root.querySelector('svg'), tip = root.querySelector('.rd-tip'), NS = 'http://www.w3.org/2000/svg';

@@ -448,23 +448,23 @@
     src: 'assets/truck-splat.js', global: 'TRUCK_SPLAT_B64', camera: TRUCK_CAMERA, modes: CENTRES_MODES,
   });
 
-  // r6 sketch-and-patch decodes: Sketch records come first, Patch records after them.
+  // r6-d3 (polynomial degree at most 3) sketch-and-patch decodes: Sketch records come first, Patch records after them.
   window.initLayersViewer = (root) => sceneViewer(root, {
-    src: 'assets/playroom-r6-splat.js', global: 'PLAYROOM_R6_SPLAT_B64', camera: PLAYROOM_CAMERA,
-    modes: { both: {}, sketch: { first: 0, count: 1876188 }, patch: { first: 1876188, count: 669928 } },
+    src: 'assets/playroom-r6-d3-splat.js', global: 'PLAYROOM_R6_D3_SPLAT_B64', camera: PLAYROOM_CAMERA,
+    modes: { both: {}, sketch: { first: 0, count: 1864810 }, patch: { first: 1864810, count: 681306 } },
   });
   window.initTruckLayersViewer = (root) => sceneViewer(root, {
-    src: 'assets/truck-r6-splat.js', global: 'TRUCK_R6_SPLAT_B64', camera: TRUCK_CAMERA,
-    modes: { both: {}, sketch: { first: 0, count: 1328497 }, patch: { first: 1328497, count: 1212729 } },
+    src: 'assets/truck-r6-d3-splat.js', global: 'TRUCK_R6_D3_SPLAT_B64', camera: TRUCK_CAMERA,
+    modes: { both: {}, sketch: { first: 0, count: 1324238 }, patch: { first: 1324238, count: 1216988 } },
   });
 
-  // The money shot: r6-16, all Patches (f1). Layer split and sizes come with the model.
+  // The money shot: r6-16-d3, all Patches (f1). Layer split and sizes come with the model.
   window.initMoneyViewer = (root) => sceneViewer(root, {
-    src: 'assets/playroom-f1-splat.js', global: 'PLAYROOM_F1_SPLAT_B64', layers: 'PLAYROOM_F1_LAYERS',
+    src: 'assets/playroom-r6-16-d3-splat.js', global: 'PLAYROOM_R6_16_D3_SPLAT_B64', layers: 'PLAYROOM_R6_16_D3_LAYERS',
     camera: PLAYROOM_CAMERA, modes: { both: {}, sketch: {}, patch: {} },
   });
   window.initTruckMoneyViewer = (root) => sceneViewer(root, {
-    src: 'assets/truck-f1-splat.js', global: 'TRUCK_F1_SPLAT_B64', layers: 'TRUCK_F1_LAYERS',
+    src: 'assets/truck-r6-16-d3-splat.js', global: 'TRUCK_R6_16_D3_SPLAT_B64', layers: 'TRUCK_R6_16_D3_LAYERS',
     camera: TRUCK_CAMERA, modes: { both: {}, sketch: {}, patch: {} },
   });
 
@@ -473,9 +473,9 @@
     src: 'assets/playroom-r1b-sorted-splat.js', global: 'PLAYROOM_R1B_SORTED_SPLAT_B64',
     camera: PLAYROOM_CAMERA, modes: { all: {} },
   });
-  // Progressive decoding, Patch first: Playroom r6-16, Patches by significance, then Sketch clusters.
+  // Progressive decoding, Patch first: Playroom r6-16-d3, Patches by significance, then Sketch clusters.
   window.initProgressiveSpViewer = (root) => sceneViewer(root, {
-    src: 'assets/playroom-r6-16-patch-first-splat.js', global: 'PLAYROOM_R6_16_PF_SPLAT_B64',
+    src: 'assets/playroom-r6-16-d3-patch-first-splat.js', global: 'PLAYROOM_R6_16_D3_PF_SPLAT_B64',
     camera: PLAYROOM_CAMERA, modes: { all: {} },
   });
 
